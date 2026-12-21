@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 import projetosSpringcom.example.ClickSmile.domain.Perfil;
 import projetosSpringcom.example.ClickSmile.domain.Usuario;
 import projetosSpringcom.example.ClickSmile.dto.AgendaRequestDTO;
@@ -63,6 +64,9 @@ public class AgendamentoConcurrencyIT extends BaseIntegrationTest {
     @Autowired
     private PacienteRepository pacienteRepository;
 
+    @Autowired
+    private TransactionTemplate transacao;
+
     private UUID tenantId;
     private UUID dentistaId;
     private List<UUID> pacientes;
@@ -84,7 +88,9 @@ public class AgendamentoConcurrencyIT extends BaseIntegrationTest {
         }
 
         TenantContext.setTenantId(tenantId);
-        pacientes = pacienteRepository.findAll().stream().map(p -> p.getId()).toList();
+        // O tenant é definido com SET LOCAL, então a leitura precisa estar na mesma transação.
+        pacientes = transacao.execute(status ->
+                pacienteRepository.findAll().stream().map(p -> p.getId()).toList());
         assertEquals(2, pacientes.size(), "O tenant do teste deve enxergar só os próprios pacientes");
 
         agendaService.salvar(new AgendaRequestDTO(dentistaId, ZONA.getId(), 30, LocalTime.of(8, 0), LocalTime.of(18, 0),
