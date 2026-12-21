@@ -42,14 +42,6 @@ try {
     Write-Host "STATUS: $($_.Exception.Response.StatusCode) (FAIL)"
     $stream = $_.Exception.Response.GetResponseStream()
     if($stream) { $reader = New-Object System.IO.StreamReader($stream); Write-Host "Erro: $($reader.ReadToEnd())" }
-
-    Write-Host "`n--- DEBUG LOGIN FETCH ---"
-    try {
-        $dbgReq = Invoke-WebRequest -Uri "$url/api/auth/debug-login?email=$emailA" -Method Get -Headers @{ "Origin" = $origin }
-        Write-Host $dbgReq.Content
-    } catch {
-        Write-Host "DEBUG FAILED: $($_.Exception.Message)"
-    }
 }
 
 Write-Host "`n=== TESTE 4: REFRESH ==="
