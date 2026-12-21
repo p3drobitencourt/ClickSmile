@@ -6,12 +6,16 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
 public class DatabaseAuditorTest {
     @Test
     public void testDatabaseAudit() throws Exception {
-        String url = "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require";
-        String user = "postgres.vlgfqocctzicdpcwhhyr";
-        String password = "8Y7lpIbLlcARxPnB";
+        String url = System.getenv("AUDIT_DATASOURCE_URL");
+        String user = System.getenv("AUDIT_DATASOURCE_USERNAME");
+        String password = System.getenv("AUDIT_DATASOURCE_PASSWORD");
+        assumeTrue(url != null && user != null && password != null,
+                "Defina AUDIT_DATASOURCE_URL, AUDIT_DATASOURCE_USERNAME e AUDIT_DATASOURCE_PASSWORD para rodar a auditoria.");
 
         try (Connection conn = DriverManager.getConnection(url, user, password);
              Statement stmt = conn.createStatement()) {
