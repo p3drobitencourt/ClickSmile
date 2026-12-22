@@ -20,7 +20,7 @@ import { ToastService } from '../toast.service';
       <form role="dialog" aria-modal="true" aria-labelledby="titulo-marcar" (ngSubmit)="salvar()" (click)="$event.stopPropagation()" class="bg-cs-panel text-cs-text border border-cs-border rounded-xl shadow-xl w-full max-w-md p-6 grid gap-4">
         <div>
           <h2 id="titulo-marcar" class="text-xl font-bold m-0">{{ remarcar ? 'Remarcar consulta' : 'Marcar consulta' }}</h2>
-          <p class="m-0 mt-1 text-sm text-cs-muted">Dr(a). {{ dentistaNome }}<span *ngIf="remarcar">, hoje em {{ remarcar.inicioAt | date:"dd/MM 'às' HH:mm" }}</span></p>
+          <p class="m-0 mt-1 text-sm text-cs-muted">Dr(a). {{ dentistaNome }}<span *ngIf="remarcar">, marcada para {{ remarcar.inicioAt | date:"dd/MM 'às' HH:mm" }}</span></p>
         </div>
         <label *ngIf="!remarcar" class="text-sm font-medium">Paciente
           <select name="paciente" [(ngModel)]="pacienteId" class="mt-1 w-full p-2.5 bg-cs-bg border border-cs-border text-cs-text rounded-lg">
