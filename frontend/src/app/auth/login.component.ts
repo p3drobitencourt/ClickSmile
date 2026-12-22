@@ -16,6 +16,8 @@ import { LogoComponent } from '../shared/logo.component';
 export class LoginComponent {
   loading = false;
   erro = '';
+  mostrarSenha = false;
+  ajudaSenha = false;
 
   form: FormGroup;
 

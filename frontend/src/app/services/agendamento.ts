@@ -32,6 +32,10 @@ export class AgendamentoService {
     return this.http.put<AgendamentoResumo>(`${this.apiUrl}/${id}`, { novoInicioAt });
   }
 
+  registrarPresenca(id: string, compareceu: boolean): Observable<AgendamentoResumo> {
+    return this.http.patch<AgendamentoResumo>(`${this.apiUrl}/${id}/presenca`, { compareceu });
+  }
+
   reagendarPatch(id: string, novoInicioAt: string): Observable<any> {
     return this.http.patch(`${this.apiUrl}/${id}/reagendar`, { novoInicioAt });
   }

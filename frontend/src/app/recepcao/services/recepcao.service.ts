@@ -17,6 +17,7 @@ export interface Paciente {
   email?: string;
   telefone?: string;
   cpf?: string;
+  temAcesso?: boolean;
 }
 
 export interface AgendaDiaDentista {
@@ -38,6 +39,15 @@ export class RecepcaoService {
 
   listarAgendasDoDia(data: string): Observable<AgendaDiaDentista[]> {
     return this.http.get<AgendaDiaDentista[]>(this.runtime.api(`/api/recepcao/agendas/dia?data=${data}`));
+  }
+
+  /** Mesma lista, liberada também para o dentista. */
+  listarPacientesDoDentista(): Observable<Paciente[]> {
+    return this.http.get<Paciente[]>(this.runtime.api('/api/dentista/pacientes'));
+  }
+
+  atualizarPaciente(id: string, paciente: Partial<Paciente>): Observable<Paciente> {
+    return this.http.put<Paciente>(this.runtime.api(`/api/dentista/pacientes/${id}`), paciente);
   }
 
   criarPaciente(paciente: Partial<Paciente>): Observable<Paciente> {

@@ -54,6 +54,15 @@ public class AgendamentoController {
         return avisar(service.reagendar(id, novoInicio, Ator.atual()));
     }
 
+    @PatchMapping("/{id}/presenca")
+    public AgendamentoResponseDTO registrarPresenca(@PathVariable UUID id, @RequestBody Map<String, Boolean> body) {
+        Boolean compareceu = body.get("compareceu");
+        if (compareceu == null) {
+            throw new IllegalArgumentException("Informe se o paciente compareceu.");
+        }
+        return avisar(service.registrarPresenca(id, compareceu, Ator.atual()));
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancelar(@PathVariable UUID id) {

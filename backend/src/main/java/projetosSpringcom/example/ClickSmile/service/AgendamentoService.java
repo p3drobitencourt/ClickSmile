@@ -107,6 +107,9 @@ public class AgendamentoService {
         if (agendamento.getStatus() == StatusAgendamento.CANCELADO) {
             throw new IllegalStateException("Não é possível reagendar um agendamento cancelado.");
         }
+        if (!agendamento.getInicioAt().isAfter(OffsetDateTime.now())) {
+            throw new IllegalStateException("Esta consulta já aconteceu. Marque uma nova.");
+        }
 
         UUID dentistaId = agendamento.getDentista().getId();
         OffsetDateTime fim = novoInicio.plus(Duration.between(agendamento.getInicioAt(), agendamento.getFimAt()));
@@ -115,6 +118,23 @@ public class AgendamentoService {
         agendamento.setInicioAt(novoInicio);
         agendamento.setFimAt(fim);
         return toDto(salvar(agendamento));
+    }
+
+    /** O dentista ou a equipe registra, depois do horário, se o paciente veio. */
+    @Transactional
+    public AgendamentoResponseDTO registrarPresenca(UUID id, boolean compareceu, Ator ator) {
+        Agendamento agendamento = buscarAutorizado(id, ator);
+        if (!ator.equipe() && !agendamento.getDentista().getId().equals(ator.id())) {
+            Ator.negar();
+        }
+        if (agendamento.getStatus() == StatusAgendamento.CANCELADO) {
+            throw new IllegalStateException("Esta consulta foi cancelada.");
+        }
+        if (agendamento.getInicioAt().isAfter(OffsetDateTime.now())) {
+            throw new IllegalStateException("A presença só pode ser registrada depois do horário da consulta.");
+        }
+        agendamento.setStatus(compareceu ? StatusAgendamento.CONCLUIDO : StatusAgendamento.NAO_COMPARECEU);
+        return toDto(agendamentoRepository.save(agendamento));
     }
 
     private Agendamento buscarAutorizado(UUID id, Ator ator) {

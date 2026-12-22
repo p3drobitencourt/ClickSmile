@@ -96,7 +96,7 @@
     .info {
       display: flex;
       flex-direction: column;
-      strong { color: var(--cs-text); font-size: 0.92rem; font-weight: 600; }
+      .conta-link { color: var(--cs-text); font-size: 0.92rem; font-weight: 600; text-underline-offset: 3px; }
       small { color: var(--cs-text-muted); font-size: 0.75rem; word-break: break-all; }
       
       .user-actions {

@@ -32,6 +32,11 @@
       <span class="subtext">{{ metrics.agendamentosCancelados }} canceladas</span>
     </div>
     <div class="metric-card">
+      <p>Faltas</p>
+      <h3>{{ metrics.faltas }}</h3>
+      <span class="subtext">registradas no período</span>
+    </div>
+    <div class="metric-card">
       <p>Dentistas</p>
       <h3>{{ metrics.totalDentistas }}</h3>
     </div>
@@ -51,7 +56,14 @@
       <div>
         <h2>Usuários</h2>
       </div>
-      <span class="pill">{{ usuarios.length }} registros</span>
+      <span class="pill">{{ filtrados.length }} {{ filtrados.length === 1 ? 'registro' : 'registros' }}</span>
+    </div>
+
+    <div class="toolbar filtros">
+      <label class="field busca">Buscar<input type="search" [(ngModel)]="termo" placeholder="Nome ou e-mail"></label>
+      <label class="field">Perfil
+        <select [(ngModel)]="filtroPerfil"><option value="">Todos</option><option value="DENTISTA">Dentistas</option><option value="RECEPCAO">Recepção</option><option value="PACIENTE">Pacientes</option><option value="TENANT_ADMIN">Administração</option></select>
+      </label>
     </div>
 
     <div class="table-responsive">
@@ -66,7 +78,7 @@
           </tr>
         </thead>
         <tbody *ngIf="!loading; else loadingState">
-          <tr *ngFor="let u of usuarios">
+          <tr *ngFor="let u of filtrados">
             <td><strong>{{ u.nome }}</strong></td>
             <td>{{ u.email }}</td>
             <td>
@@ -79,7 +91,8 @@
                 {{ u.status === 'ACTIVE' ? 'Ativo' : 'Bloqueado' }}
               </span>
             </td>
-            <td class="text-right">
+            <td class="text-right acoes">
+              <button type="button" class="btn-action" *ngIf="u.id !== meuId" (click)="abrirSenha(u)">Nova senha</button>
               <button type="button" class="btn-action" 
                       [class.btn-block]="u.status === 'ACTIVE'" 
                       [class.btn-unblock]="u.status === 'BLOCKED'"
@@ -89,6 +102,7 @@
               </button>
             </td>
           </tr>
+          <tr *ngIf="filtrados.length === 0"><td colspan="5" class="loading-cell">Nenhum usuário encontrado.</td></tr>
         </tbody>
         <ng-template #loadingState>
           <tr>
@@ -98,6 +112,18 @@
       </table>
     </div>
   </article>
+
+  <div class="modal-overlay" *ngIf="senhaDe as u" (click)="fecharNovoMembro()">
+    <form class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-senha" (ngSubmit)="salvarSenha()" (click)="$event.stopPropagation()">
+      <h2 id="titulo-senha">Nova senha para {{ u.nome }}</h2>
+      <p>A senha antiga deixa de valer e a pessoa precisa entrar de novo.</p>
+      <label class="field">Nova senha (mínimo de 6 caracteres)<input name="novaSenha" type="text" [(ngModel)]="novaSenha" maxlength="72" autocomplete="off"></label>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" (click)="fecharNovoMembro()">Voltar</button>
+        <button type="submit" class="btn-primary" [disabled]="criando">{{ criando ? 'Salvando...' : 'Definir senha' }}</button>
+      </div>
+    </form>
+  </div>
 
   <div class="modal-overlay" *ngIf="novo" (click)="fecharNovoMembro()">
     <form class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-membro" #f="ngForm" (ngSubmit)="criarMembro(f.valid)" (click)="$event.stopPropagation()">

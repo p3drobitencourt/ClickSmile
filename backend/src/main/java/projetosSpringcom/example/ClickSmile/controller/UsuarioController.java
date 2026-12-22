@@ -6,6 +6,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import projetosSpringcom.example.ClickSmile.dto.SenhaDTO;
+import projetosSpringcom.example.ClickSmile.service.AuthService;
 import projetosSpringcom.example.ClickSmile.service.UsuarioService;
 
 import java.util.Map;
@@ -25,9 +27,11 @@ import java.util.UUID;
 public class UsuarioController {
 
     private final UsuarioService usuarioService;
+    private final AuthService authService;
 
-    public UsuarioController(UsuarioService usuarioService) {
+    public UsuarioController(UsuarioService usuarioService, AuthService authService) {
         this.usuarioService = usuarioService;
+        this.authService = authService;
     }
 
     @GetMapping("/me")
@@ -41,6 +45,12 @@ public class UsuarioController {
         UUID id = UUID.fromString(jwt.getSubject());
 
         return usuarioService.getProfile(id);
+    }
+
+    @PostMapping("/me/senha")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void trocarSenha(@jakarta.validation.Valid @RequestBody SenhaDTO dto, jakarta.servlet.http.HttpServletResponse response) {
+        authService.trocarSenha(Ator.atual().id(), dto.atual(), dto.nova(), response);
     }
 
     @GetMapping("/{id}")

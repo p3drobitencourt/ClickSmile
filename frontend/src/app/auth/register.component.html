@@ -83,6 +83,8 @@
 
       <p *ngIf="erro" class="error-box" role="alert">{{ erro }}</p>
 
+      <p class="auth-ajuda">Ao se cadastrar, você concorda com o uso dos seus dados descrito em <a routerLink="/privacidade">Privacidade</a>.</p>
+
       <button type="submit" [disabled]="loading">
         {{ loading ? 'Criando acesso...' : 'Cadastrar e entrar' }}
       </button>

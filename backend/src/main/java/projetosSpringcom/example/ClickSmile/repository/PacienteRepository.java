@@ -22,8 +22,8 @@ public interface PacienteRepository extends JpaRepository<Paciente, UUID> {
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"pacienteUsuario"})
     java.util.List<Paciente> findAll();
 
-    @Query("SELECT COUNT(p) FROM Paciente p WHERE p.createdAt >= :start")
-    long countNovosPacientes(@Param("start") java.time.OffsetDateTime start);
+    @Query("SELECT COUNT(p) FROM Paciente p WHERE p.createdAt >= :start AND p.createdAt <= :end")
+    long countNovosPacientes(@Param("start") java.time.OffsetDateTime start, @Param("end") java.time.OffsetDateTime end);
 
     @Query("SELECT p FROM Paciente p WHERE p.pacienteUsuario.id = :usuarioId")
     Optional<Paciente> findByUsuarioId(@Param("usuarioId") UUID usuarioId);

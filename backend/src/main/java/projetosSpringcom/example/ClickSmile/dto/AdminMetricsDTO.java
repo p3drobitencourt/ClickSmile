@@ -15,4 +15,5 @@ public class AdminMetricsDTO {
     private long agendamentosConcluidos;
     private long agendamentosCancelados;
     private double taxaCancelamento;
+    private long faltas;
 }

@@ -53,6 +53,6 @@ public interface AgendamentoRepository extends JpaRepository<Agendamento, UUID> 
     @Query("SELECT COUNT(a) FROM Agendamento a WHERE a.status = :status AND a.inicioAt >= :start AND a.inicioAt <= :end")
     long countByStatusAndPeriodo(@Param("status") projetosSpringcom.example.ClickSmile.domain.StatusAgendamento status, @Param("start") OffsetDateTime start, @Param("end") OffsetDateTime end);
     
-    @Query("SELECT COUNT(a) FROM Agendamento a WHERE a.createdAt >= :start")
-    long countNovosAgendamentos(@Param("start") OffsetDateTime start);
+    @Query("SELECT COUNT(a) FROM Agendamento a WHERE a.inicioAt >= :start AND a.inicioAt <= :end")
+    long countNoPeriodo(@Param("start") OffsetDateTime start, @Param("end") OffsetDateTime end);
 }
