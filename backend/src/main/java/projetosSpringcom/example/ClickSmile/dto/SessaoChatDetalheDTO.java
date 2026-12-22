@@ -9,5 +9,10 @@ public record SessaoChatDetalheDTO(
         String clienteNome,
         UUID dentistaId,
         String dentistaNome,
-        SessaoChatStatus status
+        SessaoChatStatus status,
+        /** Telefone do outro participante, para continuar a conversa no WhatsApp. */
+        String telefoneContato,
+        String ultimaMensagem,
+        java.time.OffsetDateTime ultimaMensagemEm,
+        long naoLidas
 ) {}

@@ -43,4 +43,7 @@ public class Mensagem implements TenantAware {
 
     @Column(name = "sent_at", nullable = false)
     private OffsetDateTime sentAt;
+
+    @Column(name = "lida_em")
+    private OffsetDateTime lidaEm;
 }

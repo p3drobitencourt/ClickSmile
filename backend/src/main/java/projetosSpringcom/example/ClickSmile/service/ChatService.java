@@ -1,5 +1,8 @@
 package projetosSpringcom.example.ClickSmile.service;
 
+import projetosSpringcom.example.ClickSmile.dto.LeituraDTO;
+import projetosSpringcom.example.ClickSmile.domain.PacienteUsuario;
+import projetosSpringcom.example.ClickSmile.domain.Dentista;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -156,13 +159,39 @@ public class ChatService {
         List<UUID> ids = sessoes.stream().flatMap(s -> Stream.of(s.getClienteId(), s.getDentistaId())).distinct().toList();
         Map<UUID, Usuario> usuarios = usuarioRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(Usuario::getId, Function.identity()));
+        List<String> salas = sessoes.stream().map(s -> s.getId().toString()).toList();
+        Map<String, Mensagem> ultimas = salas.isEmpty() ? Map.of() : mensagemRepository.findUltimas(salas).stream()
+                .collect(Collectors.toMap(Mensagem::getRoomId, Function.identity(), (a, b) -> b));
+        Map<String, Long> naoLidas = mensagemRepository.contarNaoLidas(userId).stream()
+                .collect(Collectors.toMap(l -> (String) l[0], l -> (Long) l[1]));
         return sessoes.stream()
                 .map(s -> new SessaoChatDetalheDTO(
                         s.getId(),
                         s.getClienteId(), nomeOu(usuarios.get(s.getClienteId()), "Paciente"),
                         s.getDentistaId(), nomeOu(usuarios.get(s.getDentistaId()), "Dentista"),
-                        s.getStatus()))
+                        s.getStatus(),
+                        telefoneDe(usuarios.get(s.getClienteId().equals(userId) ? s.getDentistaId() : s.getClienteId())),
+                        Optional.ofNullable(ultimas.get(s.getId().toString())).map(Mensagem::getContent).orElse(null),
+                        Optional.ofNullable(ultimas.get(s.getId().toString())).map(Mensagem::getSentAt).orElse(null),
+                        naoLidas.getOrDefault(s.getId().toString(), 0L)))
                 .toList();
+    }
+
+    /** Marca como lidas as mensagens recebidas nesta conversa. Vazio quando não havia nada novo. */
+    @Transactional
+    public Optional<LeituraDTO> marcarLida(UUID roomId, UUID userId) {
+        SessaoChat sessao = sessaoDoParticipante(roomId, userId);
+        OffsetDateTime agora = OffsetDateTime.now();
+        if (mensagemRepository.marcarLidas(roomId.toString(), userId, agora) == 0) {
+            return Optional.empty();
+        }
+        UUID remetente = sessao.getClienteId().equals(userId) ? sessao.getDentistaId() : sessao.getClienteId();
+        return Optional.of(new LeituraDTO(roomId.toString(), remetente, agora));
+    }
+
+    private static String telefoneDe(Usuario usuario) {
+        if (usuario instanceof Dentista d) return d.getTelefone();
+        return usuario instanceof PacienteUsuario p ? p.getTelefone() : null;
     }
 
     private SessaoChat sessaoDoParticipante(UUID roomId, UUID userId) {
@@ -212,7 +241,7 @@ public class ChatService {
     }
 
     private static ChatMessageDTO toDto(Mensagem m) {
-        return new ChatMessageDTO(m.getId(), m.getRoomId(), m.getSenderId(), m.getSenderName(), m.getRecipientId(), m.getContent(), m.getSentAt());
+        return new ChatMessageDTO(m.getId(), m.getRoomId(), m.getSenderId(), m.getSenderName(), m.getRecipientId(), m.getContent(), m.getSentAt(), m.getLidaEm());
     }
 
     private static SessaoChatResponseDTO toDto(SessaoChat s) {

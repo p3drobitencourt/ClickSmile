@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { AgendamentoService } from '../services/agendamento';
 import { AgendamentoResumo } from '../services/agendamento.models';
 import { situacaoConsulta } from '../shared/data';
+import { linkWhatsapp } from '../shared/whatsapp';
 import { ToastService } from '../shared/toast.service';
 import { RecepcaoService, Paciente } from './services/recepcao.service';
 
@@ -64,7 +65,7 @@ import { RecepcaoService, Paciente } from './services/recepcao.service';
               </td>
               <td class="p-4">
                 <p class="text-sm text-cs-muted">{{ paciente.email || 'Sem e-mail' }}</p>
-                <p class="text-xs text-cs-muted">{{ paciente.telefone || 'Sem telefone' }}</p>
+                <p class="text-xs text-cs-muted"><span class="mr-3">{{ paciente.telefone || 'Sem telefone' }}</span><a *ngIf="whatsapp(paciente.telefone) as w" [href]="w" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-cs-text underline"><i class="pi pi-whatsapp" aria-hidden="true"></i>WhatsApp</a></p>
               </td>
               <td class="p-4 text-right whitespace-nowrap">
                 <button *ngIf="!paciente.temAcesso" type="button" (click)="abrirModal(paciente)" class="mr-2 px-3 py-2 rounded-lg border border-cs-border text-cs-text text-sm font-medium">Editar</button>
@@ -140,6 +141,7 @@ import { RecepcaoService, Paciente } from './services/recepcao.service';
   `
 })
 export class RecepcaoPacientesComponent implements OnInit {
+  readonly whatsapp = linkWhatsapp;
   pacientes: Paciente[] = [];
   pacientesFiltrados: Paciente[] = [];
   loading = false;

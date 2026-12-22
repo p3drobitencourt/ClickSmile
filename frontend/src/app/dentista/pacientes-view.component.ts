@@ -5,6 +5,7 @@ import { finalize } from 'rxjs/operators';
 import { AgendamentoService } from '../services/agendamento';
 import { AuthService } from '../auth/auth.service';
 import { FormsModule } from '@angular/forms';
+import { linkWhatsapp } from '../shared/whatsapp';
 import { RecepcaoService } from '../recepcao/services/recepcao.service';
 
 interface LinhaPaciente { id: string; nome: string; telefone?: string; email?: string; ultima?: string; proxima?: string; faltas: number }
@@ -48,7 +49,7 @@ interface LinhaPaciente { id: string; nome: string; telefone?: string; email?: s
                   <p *ngIf="paciente.faltas" class="m-0 text-xs text-cs-muted">{{ paciente.faltas }} {{ paciente.faltas === 1 ? 'falta' : 'faltas' }}</p>
                 </div>
               </td>
-              <td class="p-4 text-sm text-cs-muted"><a *ngIf="paciente.telefone" [href]="'tel:' + paciente.telefone" class="text-cs-text">{{ paciente.telefone }}</a><span class="block">{{ paciente.email }}</span></td>
+              <td class="p-4 text-sm text-cs-muted"><a *ngIf="paciente.telefone" [href]="'tel:' + paciente.telefone" class="text-cs-text mr-3">{{ paciente.telefone }}</a><a *ngIf="whatsapp(paciente.telefone) as w" [href]="w" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-cs-text underline"><i class="pi pi-whatsapp" aria-hidden="true"></i>WhatsApp</a><span class="block">{{ paciente.email }}</span></td>
               <td class="p-4 text-cs-muted text-sm">{{ paciente.ultima ? (paciente.ultima | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
               <td class="p-4 text-cs-text text-sm">{{ paciente.proxima ? (paciente.proxima | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
             </tr>
@@ -64,6 +65,7 @@ interface LinhaPaciente { id: string; nome: string; telefone?: string; email?: s
 export class PacientesViewComponent implements OnInit {
   pacientes: LinhaPaciente[] = [];
   termo = '';
+  readonly whatsapp = linkWhatsapp;
   loading = true;
 
   get filtrados(): LinhaPaciente[] {

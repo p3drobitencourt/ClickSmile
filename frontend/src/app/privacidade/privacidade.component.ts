@@ -27,6 +27,9 @@ import { Component, inject } from '@angular/core';
         <h2 class="text-xl font-semibold mt-8 mb-2">Localização e cookies</h2>
         <p>Sua localização só é usada se você permitir, para calcular a distância até os dentistas, e não é enviada para o nosso servidor. O mapa é carregado do OpenStreetMap. Usamos um cookie apenas para manter você conectado.</p>
 
+        <h2 class="text-xl font-semibold mt-8 mb-2">WhatsApp e e-mail</h2>
+        <p>Na conversa, seu telefone aparece para o dentista, e o telefone do dentista aparece para você, para quem preferir falar pelo WhatsApp. O que for dito lá segue as regras do WhatsApp e não fica no ClickSmile. Se você pedir uma nova senha, seu e-mail é usado pelo serviço que envia a mensagem.</p>
+
         <h2 class="text-xl font-semibold mt-8 mb-2">Seus direitos</h2>
         <p>Você pode pedir para ver, corrigir ou apagar seus dados. Fale com a clínica em que se cadastrou.</p>
       </article>

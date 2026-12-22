@@ -208,3 +208,18 @@
     }
   }
 }
+
+.contador {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: #0369a1;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}

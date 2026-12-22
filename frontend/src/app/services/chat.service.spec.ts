@@ -12,7 +12,7 @@ describe('ChatService', () => {
   let http: HttpTestingController;
   let mensagens: Subject<{ body: string }>;
   let usuario: string;
-  const socket = { watch: vi.fn(), initConnection: vi.fn(), deactivate: vi.fn(), publish: vi.fn(), connected$: NEVER };
+  const socket = { watch: vi.fn(), initConnection: vi.fn(), deactivate: vi.fn(), publish: vi.fn(), connected$: NEVER, connectionState$: NEVER };
 
   const msg = (id: string, sentAt: string, message = 'oi') =>
     ({ id, roomId: 'sala', senderId: 'eu', message, sentAt }) as ChatMessageView;
@@ -42,6 +42,18 @@ describe('ChatService', () => {
       .flush([msg('1', '2026-01-01T10:00:00Z'), msg('2', '2026-01-01T10:01:00Z')]);
     expect(lista.map((m) => m.id)).toEqual(['1', '2']);
     expect(lista[0].mine).toBe(true);
+  });
+
+  it('marca as minhas mensagens como lidas quando o outro lê', () => {
+    const leituras = new Subject<{ body: string }>();
+    socket.watch.mockImplementation((fila: string) => (fila.endsWith('/mensagens') ? mensagens : fila.endsWith('/leituras') ? leituras : NEVER));
+    let lista: ChatMessageView[] = [];
+    service.mensagensDaSala('sala').subscribe((m) => (lista = m));
+    mensagens.next({ body: JSON.stringify(msg('1', '2026-01-01T10:00:00Z')) });
+    leituras.next({ body: JSON.stringify({ roomId: 'outra', lidaEm: '2026-01-01T10:05:00Z' }) });
+    expect(lista[0].lidaEm).toBeFalsy();
+    leituras.next({ body: JSON.stringify({ roomId: 'sala', lidaEm: '2026-01-01T10:05:00Z' }) });
+    expect(lista[0].lidaEm).toBe('2026-01-01T10:05:00Z');
   });
 
   it('lê o horário de um convite', () => {

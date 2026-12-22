@@ -39,9 +39,12 @@
           <span class="w-10 h-10 shrink-0 rounded-full bg-sky-700 flex items-center justify-center text-white font-bold">{{ (s.clienteNome || 'P').charAt(0) }}</span>
           <span class="flex-1 min-w-0">
             <span class="block text-sm font-semibold truncate">{{ s.clienteNome }}</span>
-            <span *ngIf="s.status === 'PENDING'" class="block text-xs text-cs-muted">Quer conversar com você</span>
+            <span class="block text-xs truncate" [ngClass]="s.naoLidas ? 'text-cs-text font-semibold' : 'text-cs-muted'">{{ s.status === 'PENDING' ? 'Quer conversar com você' : resumo(s.ultimaMensagem) }}</span>
           </span>
-          <span *ngIf="s.status === 'PENDING'" class="w-2.5 h-2.5 rounded-full bg-cs-warning" aria-hidden="true"></span>
+          <span class="shrink-0 text-right text-xs text-cs-muted">
+            <span class="block">{{ quando(s.ultimaMensagemEm) }}</span>
+            <span *ngIf="s.naoLidas" class="inline-flex justify-center min-w-5 px-1.5 mt-1 rounded-full bg-sky-700 text-white font-bold">{{ s.naoLidas }}</span>
+          </span>
         </button>
       </div>
     </ng-template>

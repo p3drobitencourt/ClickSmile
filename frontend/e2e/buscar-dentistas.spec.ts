@@ -157,7 +157,7 @@ test.describe('Buscar Dentistas Flow', () => {
     expect(chatInitResponse.ok()).toBeTruthy();
 
     // Validar que o textarea aparece para enviar mensagem
-    const chatInput = page.locator('textarea[placeholder="Digite sua mensagem..."]');
+    const chatInput = page.locator('textarea[placeholder="Mensagem..."]');
     await expect(chatInput).toBeVisible();
     
     // Simular o envio da mensagem

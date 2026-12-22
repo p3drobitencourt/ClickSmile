@@ -54,6 +54,14 @@ export class AuthService {
     return firstValueFrom(this.http.post<void>('/api/usuarios/me/senha', { atual, nova }, { withCredentials: true }));
   }
 
+  esqueciSenha(email: string) {
+    return firstValueFrom(this.http.post<void>(`${this.api}/esqueci-senha`, { email: email.trim() }));
+  }
+
+  redefinirSenha(token: string, nova: string) {
+    return firstValueFrom(this.http.post<void>(`${this.api}/redefinir-senha`, { token, nova }));
+  }
+
   logout() {
     this.clearSession();
     // Sem isso o cookie continua válido e a próxima visita entra sozinha na conta.

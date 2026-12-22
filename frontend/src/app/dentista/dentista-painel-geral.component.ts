@@ -8,17 +8,16 @@ import ptBr from '@fullcalendar/core/locales/pt-br';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import timeGridPlugin from '@fullcalendar/timegrid';
-import { merge } from 'rxjs';
 import { finalize, skip } from 'rxjs/operators';
 
 import { AuthService } from '../auth/auth.service';
 import { AgendaAdminService } from '../services/agenda-admin.service';
 import { AgendamentoService } from '../services/agendamento';
 import { AgendamentoResumo } from '../services/agendamento.models';
-import { ChatService, SessaoChatDetalhe, SessaoChatStatus } from '../services/chat.service';
+import { ChatService, SessaoChatDetalhe, SessaoChatStatus, resumoDaMensagem } from '../services/chat.service';
 import { ConversaComponent } from '../shared/components/conversa.component';
 import { MarcarConsultaComponent } from '../shared/components/marcar-consulta.component';
-import { dataLocal, situacaoConsulta } from '../shared/data';
+import { dataLocal, quandoCurto, situacaoConsulta } from '../shared/data';
 import { ToastService } from '../shared/toast.service';
 
 @Component({
@@ -40,6 +39,9 @@ export class DentistaPainelGeralComponent implements OnInit {
   marcacao: { data: string; remarcar: AgendamentoResumo | null } | null = null;
   meuNome = '';
   readonly situacao = situacaoConsulta;
+  readonly resumo = resumoDaMensagem;
+  readonly quando = quandoCurto;
+  private abrirSala: string | null = null;
   abrindoChat = false;
 
   calendarOptions: CalendarOptions = {
@@ -72,8 +74,9 @@ export class DentistaPainelGeralComponent implements OnInit {
   private destroyRef = inject(DestroyRef);
   readonly dentistaId = this.auth.getSubject() ?? '';
 
+  /** Conversas que esperam alguma ação do dentista. */
   get pendentes(): number {
-    return this.sessoes.filter((s) => s.status === SessaoChatStatus.PENDING).length;
+    return this.sessoes.filter((s) => s.status === SessaoChatStatus.PENDING || s.naoLidas).length;
   }
 
   get consultaFutura(): boolean {
@@ -83,7 +86,6 @@ export class DentistaPainelGeralComponent implements OnInit {
   ngOnInit(): void {
     this.auth.getProfile().then((p) => (this.meuNome = p?.nome ?? ''));
     this.carregarAgenda();
-    this.carregarSessoes();
     this.agendas.getByDentist(this.dentistaId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (a) => {
         const regras = a.regras.filter((r) => r.ativo);
@@ -102,13 +104,12 @@ export class DentistaPainelGeralComponent implements OnInit {
       error: () => undefined,
     });
 
-    this.chat.conectar();
     this.chat.agendaAlterada$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.carregarAgenda());
-    merge(this.chat.status$, this.chat.conectado$).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.carregarSessoes());
+    this.chat.sessoes$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((s) => s && this.mostrarSessoes(s));
+    this.chat.atualizarSessoes();
     this.chat.solicitacoes$.pipe(skip(1), takeUntilDestroyed(this.destroyRef)).subscribe((s) => {
       if (s.length) {
         this.toast.show('Um paciente quer conversar com você.', 'Nova conversa', 'info');
-        this.carregarSessoes();
       }
     });
   }
@@ -122,7 +123,7 @@ export class DentistaPainelGeralComponent implements OnInit {
     if (this.selecionada) {
       this.selecionada = { ...this.selecionada, status };
     }
-    this.carregarSessoes();
+    this.chat.atualizarSessoes();
     this.carregarAgenda();
   }
 
@@ -143,7 +144,8 @@ export class DentistaPainelGeralComponent implements OnInit {
         next: (sala) => {
           this.consulta = null;
           this.chatAberto = true;
-          this.carregarSessoes(sala.id);
+          this.abrirSala = sala.id;
+          this.chat.atualizarSessoes();
         },
         error: () => undefined, // o interceptor já avisou
       });
@@ -244,14 +246,11 @@ export class DentistaPainelGeralComponent implements OnInit {
     });
   }
 
-  private carregarSessoes(abrirId?: string): void {
-    this.chat.getSessoesAtivas().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (sessoes) => {
-        this.sessoes = [...sessoes].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'));
-        const id = abrirId ?? this.selecionada?.id;
-        this.selecionada = sessoes.find((s) => s.id === id) ?? null;
-      },
-      error: () => undefined,
-    });
+  private mostrarSessoes(sessoes: SessaoChatDetalhe[]): void {
+    this.sessoes = [...sessoes].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING')
+      || (b.ultimaMensagemEm ?? '').localeCompare(a.ultimaMensagemEm ?? ''));
+    const id = this.abrirSala ?? this.selecionada?.id;
+    this.selecionada = sessoes.find((s) => s.id === id) ?? null;
+    if (this.selecionada) this.abrirSala = null;
   }
 }

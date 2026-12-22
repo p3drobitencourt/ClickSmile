@@ -22,6 +22,7 @@ export class CorporateLayoutComponent implements OnInit {
   private auth = inject(AuthService);
   private router = inject(Router);
   private chat = inject(ChatService);
+  readonly naoLidas$ = this.chat.naoLidas$;
   public themeService = inject(ThemeService);
 
   ngOnInit() {
@@ -29,6 +30,9 @@ export class CorporateLayoutComponent implements OnInit {
     this.isDentista = this.auth.getRole() === 'DENTISTA';
     this.isAdmin = this.auth.getRole() === 'ADMIN' || this.auth.getRole() === 'TENANT_ADMIN';
     this.isRecepcao = this.auth.getRole() === 'RECEPCAO';
+    if (this.isDentista || this.auth.getRole() === 'PACIENTE') {
+      this.chat.atualizarSessoes();
+    }
   }
 
   get perfilLabel(): string {

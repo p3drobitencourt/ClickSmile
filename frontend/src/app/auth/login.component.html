@@ -24,9 +24,9 @@
 
       <div class="auth-extra">
         <button type="button" class="link-button" [attr.aria-pressed]="mostrarSenha" (click)="mostrarSenha = !mostrarSenha">{{ mostrarSenha ? 'Ocultar senha' : 'Mostrar senha' }}</button>
-        <button type="button" class="link-button" [attr.aria-expanded]="ajudaSenha" (click)="ajudaSenha = !ajudaSenha">Esqueci a senha</button>
+        <button type="button" class="link-button" [disabled]="pedindoSenha" (click)="esqueciSenha()">{{ pedindoSenha ? 'Enviando...' : 'Esqueci a senha' }}</button>
       </div>
-      <p *ngIf="ajudaSenha" class="auth-ajuda" role="status">Fale com a administração da sua clínica. Ela cria uma senha nova para você na hora, e depois você troca em Minha conta.</p>
+      <p *ngIf="ajudaSenha" class="auth-ajuda" role="status">{{ ajudaSenha }}</p>
 
       <p *ngIf="erro" class="error-box" role="alert">{{ erro }}</p>
 
