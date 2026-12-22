@@ -1,3 +1,5 @@
+<img src="docs/imagens/capa.jpg" width="100%" alt="ClickSmile, agenda para dentistas. Quatro portas numa parede vermelha, só uma aberta: cada clínica só abre a própria porta.">
+
 # ClickSmile
 
 Sistema web de agendamento para clínicas odontológicas. Várias clínicas usam a mesma aplicação, e cada uma acessa apenas os próprios dados. O paciente encontra dentistas no mapa, conversa pelo chat e escolhe um horário livre.
