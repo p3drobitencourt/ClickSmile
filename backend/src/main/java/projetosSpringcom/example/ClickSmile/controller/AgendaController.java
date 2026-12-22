@@ -1,5 +1,6 @@
 package projetosSpringcom.example.ClickSmile.controller;
 
+import projetosSpringcom.example.ClickSmile.security.Ator;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,6 +29,7 @@ public class AgendaController {
 
     @PutMapping
     public ResponseEntity<AgendaResponseDTO> salvar(@Valid @RequestBody AgendaRequestDTO request) {
+        Ator.atual().exigirProprioOuAdmin(request.dentistaId());
         return ResponseEntity.ok(agendaService.salvar(request));
     }
 }

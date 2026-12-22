@@ -24,4 +24,7 @@ public interface PacienteRepository extends JpaRepository<Paciente, UUID> {
 
     @Query("SELECT COUNT(p) FROM Paciente p WHERE p.createdAt >= :start")
     long countNovosPacientes(@Param("start") java.time.OffsetDateTime start);
+
+    @Query("SELECT p FROM Paciente p WHERE p.pacienteUsuario.id = :usuarioId")
+    Optional<Paciente> findByUsuarioId(@Param("usuarioId") UUID usuarioId);
 }

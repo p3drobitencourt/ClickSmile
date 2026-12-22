@@ -16,6 +16,8 @@ import java.math.BigDecimal;
 @Service
 public class PublicDiscoveryService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PublicDiscoveryService.class);
+
     private final PublicDiscoveryRepository publicRepository;
     private final ObjectMapper objectMapper;
 
@@ -57,15 +59,16 @@ public class PublicDiscoveryService {
         }
 
         // Anti N+1: Buscar agendamentos em lote
-        LocalDate hoje = LocalDate.now();
+        ZoneId zonaPadrao = ZoneId.of("America/Sao_Paulo");
+        LocalDate hoje = LocalDate.now(zonaPadrao);
         LocalDate seteDias = hoje.plusDays(7);
-        Timestamp inicioTs = Timestamp.valueOf(hoje.atStartOfDay());
-        Timestamp fimTs = Timestamp.valueOf(seteDias.plusDays(1).atStartOfDay());
+        OffsetDateTime inicioTs = hoje.minusDays(1).atStartOfDay(zonaPadrao).toOffsetDateTime();
+        OffsetDateTime fimTs = seteDias.plusDays(2).atStartOfDay(zonaPadrao).toOffsetDateTime();
         
         List<Map<String, Object>> agendamentosRows = publicRepository.findAgendamentosByDentistasAndDataRange(dentistaIds, inicioTs, fimTs);
         Map<UUID, List<Map<String, Object>>> agendamentosPorDentista = new HashMap<>();
         for (Map<String, Object> ag : agendamentosRows) {
-            UUID dId = UUID.fromString(ag.get("dentista_id").toString());
+            UUID dId = UUID.fromString(ag.get("dentista_usuario_id").toString());
             agendamentosPorDentista.computeIfAbsent(dId, k -> new ArrayList<>()).add(ag);
         }
 
@@ -74,7 +77,7 @@ public class PublicDiscoveryService {
         for (Map<String, Object> row : rows) {
             UUID dentistaId = UUID.fromString(row.get("dentista_id").toString());
             String nome = (String) row.get("nome");
-            String email = (String) row.get("email");
+            String email = null; // rota pública: o e-mail do dentista não é exposto
             String cro = (String) row.get("cro");
             String especialidade = (String) row.get("especialidade");
             BigDecimal latitude = row.get("latitude") != null ? new BigDecimal(row.get("latitude").toString()) : null;
@@ -93,7 +96,8 @@ public class PublicDiscoveryService {
 
             resultado.add(new DentistaResumoDTO(
                     dentistaId, nome, email, cro, especialidade,
-                    agendaInfo, latitude, longitude, distanciaKm, slots
+                    agendaInfo, latitude, longitude, distanciaKm, slots,
+                    UUID.fromString(row.get("tenant_id").toString()), (String) row.get("clinica_nome")
             ));
         }
 
@@ -103,7 +107,7 @@ public class PublicDiscoveryService {
     private List<SlotResponseDTO> calcularSlots(Map<String, Object> agenda, List<Map<String, Object>> agendamentos, LocalDate inicio, LocalDate fim) {
         List<SlotResponseDTO> slots = new ArrayList<>();
         try {
-            String regrasJson = (String) agenda.get("regra_semana");
+            String regrasJson = agenda.get("regra_semana").toString();
             List<RegraHorarioDTO> regras = objectMapper.readValue(regrasJson, new TypeReference<List<RegraHorarioDTO>>() {});
             if (regras == null || regras.isEmpty()) return slots;
 
@@ -113,15 +117,14 @@ public class PublicDiscoveryService {
             if (slotDuration == null) slotDuration = 30;
 
             for (LocalDate date = inicio; !date.isAfter(fim); date = date.plusDays(1)) {
-                int dayOfWeek = date.getDayOfWeek().getValue();
-                for (RegraHorarioDTO regra : regras) {
+                    for (RegraHorarioDTO regra : regras) {
                     if (regra.ativo() != null && regra.ativo() && date.getDayOfWeek().name().equalsIgnoreCase(regra.diaSemana())) {
                         LocalTime current = regra.inicio();
-                        while (!current.plusMinutes(slotDuration).isAfter(regra.fim())) {
+                        while (AgendaService.cabeNoExpediente(current, slotDuration, regra.fim())) {
                             OffsetDateTime slotStart = date.atTime(current).atZone(zone).toOffsetDateTime();
                             OffsetDateTime slotEnd = slotStart.plusMinutes(slotDuration);
 
-                            boolean hasConflict = false;
+                            boolean hasConflict = !slotStart.isAfter(OffsetDateTime.now());
 
                             if (regra.pausaInicio() != null && regra.pausaFim() != null) {
                                 boolean cruzaPausa = current.isBefore(regra.pausaFim()) && current.plusMinutes(slotDuration).isAfter(regra.pausaInicio());
@@ -130,8 +133,8 @@ public class PublicDiscoveryService {
 
                             if (!hasConflict) {
                                 for (Map<String, Object> ag : agendamentos) {
-                                    OffsetDateTime agStart = ((Timestamp) ag.get("data_hora")).toInstant().atZone(zone).toOffsetDateTime();
-                                    OffsetDateTime agEnd = agStart.plusMinutes(slotDuration);
+                                    OffsetDateTime agStart = ((Timestamp) ag.get("inicio_at")).toInstant().atZone(zone).toOffsetDateTime();
+                                    OffsetDateTime agEnd = ((Timestamp) ag.get("fim_at")).toInstant().atZone(zone).toOffsetDateTime();
 
                                     if (slotStart.isBefore(agEnd) && slotEnd.isAfter(agStart)) {
                                         hasConflict = true;
@@ -149,7 +152,7 @@ public class PublicDiscoveryService {
             }
         } catch (Exception e) {
             // Log warning e retornar lista vazia
-            e.printStackTrace();
+            log.warn("Agenda pública ignorada por regra inválida", e);
         }
         return slots;
     }

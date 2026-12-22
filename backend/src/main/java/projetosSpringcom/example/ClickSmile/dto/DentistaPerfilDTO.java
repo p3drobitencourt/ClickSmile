@@ -4,8 +4,8 @@ import java.util.UUID;
 
 public record DentistaPerfilDTO(
     UUID id,
-    String nome,
-    String especialidade,
+    @jakarta.validation.constraints.NotBlank(message = "Informe o nome.") String nome,
+    @jakarta.validation.constraints.NotBlank(message = "Informe a especialidade.") String especialidade,
     String bio,
     String clinica,
     String telefone,

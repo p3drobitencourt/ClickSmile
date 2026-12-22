@@ -19,6 +19,8 @@ import java.util.Base64;
 @Configuration
 public class JwtKeyConfig {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(JwtKeyConfig.class);
+
     @Value("${app.security.jwt.private-key-path:}")
     private String privateKeyPath;
 
@@ -39,8 +41,9 @@ public class JwtKeyConfig {
                 privateKey = (RSAPrivateKey) kf.generatePrivate(new PKCS8EncodedKeySpec(priv));
                 publicKey = (RSAPublicKey) kf.generatePublic(new X509EncodedKeySpec(pub));
                 return new KeyPair(publicKey, privateKey);
-            } catch (Exception ignored) {
-                // fallback to generation
+            } catch (Exception e) {
+                log.warn("Chaves JWT não carregadas ({}). Usando chaves temporárias: todas as sessões caem a cada reinício. "
+                        + "Configure APP_SECURITY_JWT_PRIVATE_KEY_PATH e APP_SECURITY_JWT_PUBLIC_KEY_PATH.", e.getMessage());
             }
         }
 

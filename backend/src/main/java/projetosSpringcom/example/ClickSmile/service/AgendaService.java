@@ -13,6 +13,7 @@ import projetosSpringcom.example.ClickSmile.repository.AgendaRepository;
 import java.time.DayOfWeek;
 import java.time.OffsetDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -32,6 +33,7 @@ public class AgendaService {
 
     @Transactional
     public AgendaResponseDTO salvar(AgendaRequestDTO request) {
+        validar(request);
         Agenda agenda = agendaRepository.findByDentistaUsuarioId(request.dentistaId()).orElseGet(Agenda::new);
         agenda.setDentistaUsuarioId(request.dentistaId());
         agenda.setTimezone(request.timezone());
@@ -57,7 +59,14 @@ public class AgendaService {
         }
         Agenda agenda = agendaOpt.get();
         List<RegraHorarioDTO> regras = readRules(agenda.getRegraSemanaJson());
-        DayOfWeek dia = inicio.getDayOfWeek();
+        // O horário chega em UTC (padrão do Jackson); a regra é definida no fuso da agenda.
+        ZoneId zona = ZoneId.of(agenda.getTimezone());
+        var inicioLocal = inicio.atZoneSameInstant(zona);
+        var fimLocal = fim.atZoneSameInstant(zona);
+        if (!inicioLocal.toLocalDate().equals(fimLocal.toLocalDate())) {
+            return false;
+        }
+        DayOfWeek dia = inicioLocal.getDayOfWeek();
 
         RegraHorarioDTO regra = regras.stream()
             .filter(item -> item.ativo() != null && item.ativo() && dia.name().equalsIgnoreCase(item.diaSemana()))
@@ -68,8 +77,8 @@ public class AgendaService {
             return false;
         }
 
-        LocalTime inicioSlot = inicio.toLocalTime();
-        LocalTime fimSlot = fim.toLocalTime();
+        LocalTime inicioSlot = inicioLocal.toLocalTime();
+        LocalTime fimSlot = fimLocal.toLocalTime();
 
         boolean dentroDoHorario = !inicioSlot.isBefore(regra.inicio()) && !fimSlot.isAfter(regra.fim());
         if (!dentroDoHorario) {
@@ -87,6 +96,28 @@ public class AgendaService {
     }
 
 
+
+    /** Compara em minutos do dia: LocalTime volta para 00:00 depois das 23:59 e o laço nunca terminaria. */
+    static boolean cabeNoExpediente(LocalTime inicio, int duracaoMin, LocalTime fim) {
+        return inicio.toSecondOfDay() / 60 + duracaoMin <= fim.toSecondOfDay() / 60;
+    }
+
+    private void validar(AgendaRequestDTO request) {
+        if (!ZoneId.getAvailableZoneIds().contains(request.timezone())) {
+            throw new IllegalArgumentException("Fuso horário inválido.");
+        }
+        for (RegraHorarioDTO regra : request.regras()) {
+            if (!regra.inicio().isBefore(regra.fim())) {
+                throw new IllegalArgumentException("O horário de início deve ser anterior ao de término.");
+            }
+            if ((regra.pausaInicio() == null) != (regra.pausaFim() == null)) {
+                throw new IllegalArgumentException("Informe o início e o fim da pausa.");
+            }
+            if (regra.pausaInicio() != null && !regra.pausaInicio().isBefore(regra.pausaFim())) {
+                throw new IllegalArgumentException("O início da pausa deve ser anterior ao fim.");
+            }
+        }
+    }
 
     private AgendaResponseDTO toDto(Agenda agenda) {
         return new AgendaResponseDTO(

@@ -35,6 +35,7 @@ public class Usuario implements TenantAware {
     @Column(nullable = false, unique = true)
     private String email;
 
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     @NotBlank(message = "A senha não pode estar vazia.")
     @Size(min = 6, message = "A senha deve ter no mínimo 6 caracteres.")
     @Column(name = "senha_hash", nullable = false)

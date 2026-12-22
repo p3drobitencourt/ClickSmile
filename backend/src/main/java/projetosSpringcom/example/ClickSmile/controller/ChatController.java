@@ -1,30 +1,31 @@
 package projetosSpringcom.example.ClickSmile.controller;
 
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.http.ResponseEntity;
-import org.springframework.http.HttpStatus;
-
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import projetosSpringcom.example.ClickSmile.domain.SessaoChatStatus;
+import projetosSpringcom.example.ClickSmile.dto.ChatInviteRequestDTO;
 import projetosSpringcom.example.ClickSmile.dto.ChatMessageDTO;
 import projetosSpringcom.example.ClickSmile.dto.ChatMessageRequestDTO;
-import projetosSpringcom.example.ClickSmile.dto.ChatInviteRequestDTO;
+import projetosSpringcom.example.ClickSmile.dto.SessaoChatDetalheDTO;
 import projetosSpringcom.example.ClickSmile.dto.SessaoChatRequestDTO;
 import projetosSpringcom.example.ClickSmile.dto.SessaoChatResponseDTO;
-import projetosSpringcom.example.ClickSmile.domain.SessaoChatStatus;
+import projetosSpringcom.example.ClickSmile.security.Ator;
 import projetosSpringcom.example.ClickSmile.service.ChatService;
 
-import java.util.UUID;
+import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
-@Controller
+@RestController
 public class ChatController {
 
     private final SimpMessagingTemplate messagingTemplate;
@@ -35,108 +36,72 @@ public class ChatController {
         this.chatService = chatService;
     }
 
+    /** O remetente é sempre o usuário autenticado na conexão, nunca o informado no corpo. */
     @MessageMapping("/chat.send")
-    public void send(@Valid ChatMessageRequestDTO request) {
-        ChatMessageDTO response = chatService.processAndSaveMessage(request);
-        if (response != null) {
-            messagingTemplate.convertAndSendToUser(request.recipientId().toString(), "/queue/mensagens", response);
-            messagingTemplate.convertAndSendToUser(request.senderId().toString(), "/queue/mensagens", response);
-        }
+    public void send(@Valid ChatMessageRequestDTO request, Principal principal) {
+        entregar(chatService.processAndSaveMessage(request, UUID.fromString(principal.getName())));
     }
 
     @MessageMapping("/chat.invite")
-    public void invite(@Valid ChatInviteRequestDTO request) {
-        ChatMessageDTO response = chatService.processAndSaveInvite(request);
-        if (response != null) {
-            messagingTemplate.convertAndSendToUser(request.clienteId().toString(), "/queue/mensagens", response);
-            messagingTemplate.convertAndSendToUser(request.dentistaId().toString(), "/queue/mensagens", response);
-        }
+    public void invite(@Valid ChatInviteRequestDTO request, Principal principal) {
+        entregar(chatService.processAndSaveInvite(request, UUID.fromString(principal.getName())));
     }
 
     @GetMapping("/api/mensagens/historico/{roomId}")
-    @ResponseBody
-    public ResponseEntity<?> getHistorico(@PathVariable String roomId) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-        
-        String userIdStr;
-        if (auth.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt) {
-            userIdStr = ((org.springframework.security.oauth2.jwt.Jwt) auth.getPrincipal()).getSubject();
-        } else {
-            userIdStr = auth.getName();
-        }
-        UUID userId = UUID.fromString(userIdStr);
-
-        try {
-            List<ChatMessageDTO> mensagens = chatService.getHistorico(roomId, userId);
-            return ResponseEntity.ok(mensagens);
-        } catch (SecurityException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.notFound().build();
-        }
+    public List<ChatMessageDTO> getHistorico(@PathVariable UUID roomId) {
+        return chatService.getHistorico(roomId, Ator.atual().id());
     }
 
     @PostMapping("/api/chat/iniciar")
-    public ResponseEntity<?> iniciarSessao(@RequestBody SessaoChatRequestDTO request) {
-        try {
-            SessaoChatResponseDTO response = chatService.iniciarSessao(request);
-            if (response.status() == SessaoChatStatus.PENDING) {
-                messagingTemplate.convertAndSendToUser(request.dentistaId().toString(), "/queue/solicitacoes", response);
-            }
-            return ResponseEntity.ok(response);
-        } catch (IllegalStateException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+    public SessaoChatResponseDTO iniciarSessao(@Valid @RequestBody SessaoChatRequestDTO request) {
+        SessaoChatResponseDTO response = chatService.iniciarSessao(request, Ator.atual());
+        if (response.status() == SessaoChatStatus.PENDING) {
+            enviar(response.dentistaId(), "/queue/solicitacoes", response);
         }
+        return response;
     }
 
-
     @GetMapping("/api/chat/sessoes")
-    @ResponseBody
-    public ResponseEntity<?> getSessoes() {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !auth.isAuthenticated()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-        
-        String userIdStr;
-        if (auth.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt) {
-            userIdStr = ((org.springframework.security.oauth2.jwt.Jwt) auth.getPrincipal()).getSubject();
-        } else {
-            userIdStr = auth.getName();
-        }
-        UUID userId = UUID.fromString(userIdStr);
-
-        List<projetosSpringcom.example.ClickSmile.dto.SessaoChatDetalheDTO> sessoes = chatService.getSessoesPorUsuario(userId);
-        return ResponseEntity.ok(sessoes);
+    public List<SessaoChatDetalheDTO> getSessoes() {
+        return chatService.getSessoesPorUsuario(Ator.atual().id());
     }
 
     @PostMapping("/api/chat/sessao/{roomId}/aceitar")
-    public ResponseEntity<SessaoChatResponseDTO> aceitarSessao(@PathVariable String roomId) {
-        ChatService.AceitarSessaoResult result = chatService.aceitarSessao(roomId);
-        
-        messagingTemplate.convertAndSendToUser(result.sessaoInfo().clienteId().toString(), "/queue/mensagens", result.systemMessage());
-        messagingTemplate.convertAndSendToUser(result.sessaoInfo().clienteId().toString(), "/queue/status", result.sessaoInfo());
-        messagingTemplate.convertAndSendToUser(result.sessaoInfo().dentistaId().toString(), "/queue/status", result.sessaoInfo());
-        messagingTemplate.convertAndSendToUser(result.sessaoInfo().dentistaId().toString(), "/queue/agendamentos", result.agendamentoInfo());
+    public SessaoChatResponseDTO aceitarSessao(@PathVariable UUID roomId) {
+        ChatService.AceitarSessaoResult result = chatService.aceitarSessao(roomId, Ator.atual());
+        SessaoChatResponseDTO sessao = result.sessaoInfo();
 
-        return ResponseEntity.ok(result.sessaoInfo());
+        enviar(sessao.clienteId(), "/queue/status", sessao);
+        enviar(sessao.dentistaId(), "/queue/status", sessao);
+        if (result.systemMessage() != null) {
+            entregar(result.systemMessage());
+        }
+        if (result.agendamento()) {
+            avisarAgenda(sessao.clienteId(), sessao.dentistaId());
+        }
+        return sessao;
     }
 
     @PostMapping("/api/chat/sessao/{roomId}/agendar")
-    public ResponseEntity<?> agendarConvite(@PathVariable String roomId, @RequestBody Map<String, String> payload) {
-        try {
-            ChatService.AgendarConviteResult result = chatService.agendarConvite(roomId, payload.get("dataHora"));
+    @ResponseStatus(HttpStatus.CREATED)
+    public void agendarConvite(@PathVariable UUID roomId, @RequestBody Map<String, String> payload) {
+        ChatMessageDTO mensagem = chatService.agendarConvite(roomId, payload.get("dataHora"), Ator.atual());
+        entregar(mensagem);
+        avisarAgenda(mensagem.senderId(), mensagem.recipientId());
+    }
 
-            messagingTemplate.convertAndSendToUser(result.clienteId().toString(), "/queue/mensagens", result.systemMessage());
-            messagingTemplate.convertAndSendToUser(result.dentistaId().toString(), "/queue/mensagens", result.systemMessage());
-            messagingTemplate.convertAndSendToUser(result.dentistaId().toString(), "/queue/agendamentos", result.agendamentoInfo());
+    private void entregar(ChatMessageDTO mensagem) {
+        enviar(mensagem.recipientId(), "/queue/mensagens", mensagem);
+        enviar(mensagem.senderId(), "/queue/mensagens", mensagem);
+    }
 
-            return ResponseEntity.status(HttpStatus.CREATED).build();
-        } catch (IllegalArgumentException | IllegalStateException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
+    private void avisarAgenda(UUID... usuarios) {
+        for (UUID usuario : usuarios) {
+            enviar(usuario, "/queue/agendamentos", Map.of("action", "FORCE_REFRESH"));
         }
+    }
+
+    private void enviar(UUID usuario, String fila, Object corpo) {
+        messagingTemplate.convertAndSendToUser(usuario.toString(), fila, corpo);
     }
 }

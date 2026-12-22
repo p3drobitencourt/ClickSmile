@@ -1,16 +1,10 @@
 package projetosSpringcom.example.ClickSmile.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 
-import java.time.OffsetDateTime;
-import java.util.UUID;
 
+/** Remetente, destinatário e horário são definidos pelo servidor a partir da conexão autenticada. */
 public record ChatMessageRequestDTO(
         @NotBlank String roomId,
-        @NotNull UUID senderId,
-        @NotBlank String senderName,
-        @NotNull UUID recipientId,
-        @NotBlank String message,
-        @NotNull OffsetDateTime sentAt
+        @NotBlank @jakarta.validation.constraints.Size(max = 1000, message = "Mensagem muito longa.") String message
 ) {}

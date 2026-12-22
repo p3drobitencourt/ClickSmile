@@ -13,5 +13,7 @@ public record DentistaResumoDTO(
         java.math.BigDecimal latitude,
         java.math.BigDecimal longitude,
         Double distanciaKm,
-        List<SlotResponseDTO> slots
+        List<SlotResponseDTO> slots,
+        UUID tenantId,
+        String clinicaNome
 ) {}

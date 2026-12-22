@@ -47,6 +47,7 @@ public class UsuarioService {
                 .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
         return Map.of(
             "id",       usuario.getId(),
+            "nome",     usuario.getNome(),
             "email",    usuario.getEmail(),
             "perfil",   usuario.getPerfil(),
             "tenantId", usuario.getTenantId()
@@ -69,8 +70,11 @@ public class UsuarioService {
     public void update(UUID id, Map<String, String> body) {
         Usuario usuario = usuarioRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
-        if (body.containsKey("nome"))  usuario.setNome(body.get("nome"));
-        if (body.containsKey("email")) usuario.setEmail(body.get("email"));
+        String nome = body.get("nome");
+        if (nome != null && !nome.isBlank()) usuario.setNome(nome.trim());
+        // O login normaliza o e-mail da mesma forma.
+        String email = body.get("email");
+        if (email != null && !email.isBlank()) usuario.setEmail(email.trim().toLowerCase(java.util.Locale.ROOT));
         usuarioRepository.save(usuario);
     }
 

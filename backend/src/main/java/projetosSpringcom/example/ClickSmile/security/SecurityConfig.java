@@ -65,7 +65,9 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/actuator/**", "/static/**", "/", "/index.html", "/assets/**", "/api/public/**", "/api/agendas/dentista/**", "/ws/**").permitAll()
+                .requestMatchers("/actuator/**", "/static/**", "/", "/index.html", "/assets/**", "/api/public/**", "/api/agendas/dentista/**", "/ws-clicksmile/**").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/internal/client-error").permitAll()
+                .requestMatchers("/api/dentista/pacientes/**").hasAnyRole("DENTISTA", "TENANT_ADMIN", "RECEPCAO")
                 .requestMatchers("/api/dentista/**").hasRole("DENTISTA")
                 .requestMatchers("/api/paciente/**").hasRole("PACIENTE")
                 .requestMatchers("/api/admin/**").hasRole("TENANT_ADMIN")

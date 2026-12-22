@@ -4,24 +4,42 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import projetosSpringcom.example.ClickSmile.domain.Mensagem;
+import projetosSpringcom.example.ClickSmile.domain.Perfil;
 import projetosSpringcom.example.ClickSmile.domain.SessaoChat;
 import projetosSpringcom.example.ClickSmile.domain.SessaoChatStatus;
 import projetosSpringcom.example.ClickSmile.domain.Usuario;
-import projetosSpringcom.example.ClickSmile.dto.*;
+import projetosSpringcom.example.ClickSmile.dto.AgendamentoRequestDTO;
+import projetosSpringcom.example.ClickSmile.dto.AgendamentoResponseDTO;
+import projetosSpringcom.example.ClickSmile.dto.ChatInviteRequestDTO;
+import projetosSpringcom.example.ClickSmile.dto.ChatMessageDTO;
+import projetosSpringcom.example.ClickSmile.dto.ChatMessageRequestDTO;
+import projetosSpringcom.example.ClickSmile.dto.SessaoChatDetalheDTO;
+import projetosSpringcom.example.ClickSmile.dto.SessaoChatRequestDTO;
+import projetosSpringcom.example.ClickSmile.dto.SessaoChatResponseDTO;
 import projetosSpringcom.example.ClickSmile.repository.MensagemRepository;
 import projetosSpringcom.example.ClickSmile.repository.SessaoChatRepository;
 import projetosSpringcom.example.ClickSmile.repository.UsuarioRepository;
+import projetosSpringcom.example.ClickSmile.security.Ator;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 public class ChatService {
+
+    private static final String SISTEMA = "[SYSTEM] ";
+    private static final String CONVITE = "[INVITE]";
+    private static final ZoneId ZONA = ZoneId.of("America/Sao_Paulo");
+    private static final DateTimeFormatter DATA_HORA = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
 
     private final MensagemRepository mensagemRepository;
     private final SessaoChatRepository sessaoChatRepository;
@@ -36,196 +54,168 @@ public class ChatService {
     }
 
     @Transactional
-    public ChatMessageDTO processAndSaveMessage(ChatMessageRequestDTO request) {
-        SessaoChat sessao = sessaoChatRepository.findById(UUID.fromString(request.roomId())).orElse(null);
-        if (sessao == null || sessao.getStatus() != SessaoChatStatus.ACTIVE) {
-            return null; // Ignore if not active
+    public ChatMessageDTO processAndSaveMessage(ChatMessageRequestDTO request, UUID remetenteId) {
+        // O paciente pode explicar o motivo do contato antes do aceite; o dentista responde depois de aceitar.
+        SessaoChat sessao = sessaoDoParticipante(UUID.fromString(request.roomId()), remetenteId);
+        boolean aguardando = sessao.getStatus() == SessaoChatStatus.PENDING && sessao.getClienteId().equals(remetenteId);
+        if (sessao.getStatus() != SessaoChatStatus.ACTIVE && !aguardando) {
+            throw new IllegalStateException("A conversa ainda não foi aceita.");
         }
-
-        Mensagem msg = new Mensagem();
-        msg.setRoomId(request.roomId());
-        msg.setSenderId(request.senderId());
-        msg.setSenderName(request.senderName());
-        msg.setRecipientId(request.recipientId());
-        msg.setContent(request.message());
-        msg.setSentAt(request.sentAt() != null ? request.sentAt() : OffsetDateTime.now());
-
-        msg = mensagemRepository.save(msg);
-
-        return new ChatMessageDTO(
-                msg.getId(),
-                msg.getRoomId(),
-                msg.getSenderId(),
-                msg.getSenderName(),
-                msg.getRecipientId(),
-                msg.getContent(),
-                msg.getSentAt()
-        );
+        String texto = request.message().trim();
+        // Prefixos reservados: sem isso, um usuário poderia forjar aviso do sistema ou convite.
+        if (texto.startsWith(SISTEMA.trim()) || texto.startsWith(CONVITE)) {
+            throw new IllegalArgumentException("Mensagem inválida.");
+        }
+        return salvar(sessao, remetenteId, nomeDe(remetenteId), texto);
     }
 
     @Transactional
-    public ChatMessageDTO processAndSaveInvite(ChatInviteRequestDTO request) {
-        SessaoChat sessao = sessaoChatRepository.findById(UUID.fromString(request.roomId())).orElse(null);
-        if (sessao == null || sessao.getStatus() != SessaoChatStatus.ACTIVE) {
-            return null;
+    public ChatMessageDTO processAndSaveInvite(ChatInviteRequestDTO request, UUID remetenteId) {
+        SessaoChat sessao = sessaoAtiva(UUID.fromString(request.roomId()), remetenteId);
+        if (!sessao.getDentistaId().equals(remetenteId)) {
+            Ator.negar();
         }
-
-        String jsonPayload = "{\"dataHora\":\"" + request.dataHora().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) + "\"}";
-        String content = "[INVITE]" + jsonPayload;
-
-        Mensagem msg = new Mensagem();
-        msg.setRoomId(request.roomId());
-        msg.setSenderId(request.dentistaId());
-        msg.setSenderName(request.dentistaNome());
-        msg.setRecipientId(request.clienteId());
-        msg.setContent(content);
-        msg.setSentAt(OffsetDateTime.now());
-
-        msg = mensagemRepository.save(msg);
-
-        return new ChatMessageDTO(
-                msg.getId(),
-                msg.getRoomId(),
-                msg.getSenderId(),
-                msg.getSenderName(),
-                msg.getRecipientId(),
-                msg.getContent(),
-                msg.getSentAt()
-        );
+        String corpo = CONVITE + "{\"dataHora\":\"" + request.dataHora().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) + "\"}";
+        return salvar(sessao, remetenteId, nomeDe(remetenteId), corpo);
     }
 
     @Transactional(readOnly = true)
-    public List<ChatMessageDTO> getHistorico(String roomId, UUID userId) {
-        SessaoChat sessao = sessaoChatRepository.findById(UUID.fromString(roomId))
-                .orElseThrow(() -> new IllegalArgumentException("Sessão não encontrada"));
-
-        if (!sessao.getClienteId().equals(userId) && !sessao.getDentistaId().equals(userId)) {
-            throw new SecurityException("Acesso negado: você não pertence a este chat.");
-        }
-
-        return mensagemRepository.findByRoomIdOrderBySentAtAsc(roomId).stream()
-                .map(msg -> new ChatMessageDTO(
-                        msg.getId(),
-                        msg.getRoomId(),
-                        msg.getSenderId(),
-                        msg.getSenderName(),
-                        msg.getRecipientId(),
-                        msg.getContent(),
-                        msg.getSentAt()
-                ))
-                .collect(Collectors.toList());
+    public List<ChatMessageDTO> getHistorico(UUID roomId, UUID userId) {
+        SessaoChat sessao = sessaoDoParticipante(roomId, userId);
+        return mensagemRepository.findByRoomIdOrderBySentAtAsc(sessao.getId().toString()).stream()
+                .map(ChatService::toDto)
+                .toList();
     }
 
     @Transactional
-    public SessaoChatResponseDTO iniciarSessao(SessaoChatRequestDTO request) {
+    public SessaoChatResponseDTO iniciarSessao(SessaoChatRequestDTO request, Ator ator) {
+        if (!ator.id().equals(request.clienteId()) && !ator.id().equals(request.dentistaId())) {
+            Ator.negar();
+        }
+        exigirPerfil(request.clienteId(), Perfil.PACIENTE, "Paciente não encontrado.");
+        exigirPerfil(request.dentistaId(), Perfil.DENTISTA, "Dentista não encontrado nesta clínica.");
+
+        Optional<SessaoChat> existente = sessaoChatRepository.findByClienteIdAndDentistaId(request.clienteId(), request.dentistaId());
+        if (existente.isPresent()) {
+            return toDto(existente.get());
+        }
+        SessaoChat nova = new SessaoChat();
+        nova.setClienteId(request.clienteId());
+        nova.setDentistaId(request.dentistaId());
+        // Quando é o próprio dentista que chama o paciente, não há o que aceitar.
+        nova.setStatus(ator.id().equals(request.dentistaId()) ? SessaoChatStatus.ACTIVE : SessaoChatStatus.PENDING);
         try {
-            SessaoChat sessao = sessaoChatRepository.findByClienteIdAndDentistaId(request.clienteId(), request.dentistaId())
-                    .orElseGet(() -> {
-                        SessaoChat novaSessao = new SessaoChat();
-                        novaSessao.setClienteId(request.clienteId());
-                        novaSessao.setDentistaId(request.dentistaId());
-                        novaSessao.setStatus(SessaoChatStatus.PENDING);
-                        return sessaoChatRepository.save(novaSessao);
-                    });
-            return new SessaoChatResponseDTO(sessao.getId(), sessao.getClienteId(), sessao.getDentistaId(), sessao.getStatus());
+            return toDto(sessaoChatRepository.saveAndFlush(nova));
         } catch (DataIntegrityViolationException e) {
-            throw new IllegalStateException("Sessão já criada simultaneamente. Tente novamente.");
+            throw new IllegalStateException("A conversa já está sendo criada. Tente novamente.", e);
         }
     }
 
-    public record AceitarSessaoResult(SessaoChatResponseDTO sessaoInfo, ChatMessageDTO systemMessage, Map<String, Object> agendamentoInfo) {}
+    public record AceitarSessaoResult(SessaoChatResponseDTO sessaoInfo, ChatMessageDTO systemMessage, boolean agendamento) {}
 
     @Transactional
-    public AceitarSessaoResult aceitarSessao(String roomId) {
-        SessaoChat sessao = sessaoChatRepository.findById(UUID.fromString(roomId))
-                .orElseThrow(() -> new IllegalArgumentException("Sessão não encontrada"));
-
-        AgendamentoResponseDTO agendamento = agendamentoService.aceitarPaciente(sessao.getClienteId(), sessao.getDentistaId());
-
-        SessaoChatResponseDTO sessaoInfo = new SessaoChatResponseDTO(sessao.getId(), sessao.getClienteId(), sessao.getDentistaId(), SessaoChatStatus.ACTIVE);
-
-        Mensagem msg = new Mensagem();
-        msg.setRoomId(sessao.getId().toString());
-        msg.setSenderId(sessao.getDentistaId());
-        msg.setSenderName("Sistema");
-        msg.setRecipientId(sessao.getClienteId());
-        msg.setContent("[SYSTEM] Avaliação Inicial agendada automaticamente para amanhã às 08:00.");
-        msg.setSentAt(OffsetDateTime.now());
-        mensagemRepository.save(msg);
-
-        ChatMessageDTO systemMessage = new ChatMessageDTO(msg.getId(), msg.getRoomId(), msg.getSenderId(), msg.getSenderName(), msg.getRecipientId(), msg.getContent(), msg.getSentAt());
-
-        Map<String, Object> agendamentoInfo = buildAgendamentoInfoMap(agendamento);
-
-        return new AceitarSessaoResult(sessaoInfo, systemMessage, agendamentoInfo);
-    }
-
-    public record AgendarConviteResult(ChatMessageDTO systemMessage, Map<String, Object> agendamentoInfo, UUID clienteId, UUID dentistaId) {}
-
-    @Transactional
-    public AgendarConviteResult agendarConvite(String roomId, String dataHoraStr) {
-        SessaoChat sessao = sessaoChatRepository.findById(UUID.fromString(roomId))
-                .orElseThrow(() -> new IllegalArgumentException("Sessão não encontrada"));
-
-        if (sessao.getStatus() != SessaoChatStatus.ACTIVE) {
-            throw new IllegalStateException("A sessão de chat não está ativa.");
+    public AceitarSessaoResult aceitarSessao(UUID roomId, Ator ator) {
+        SessaoChat sessao = sessaoDoParticipante(roomId, ator.id());
+        if (!sessao.getDentistaId().equals(ator.id())) {
+            Ator.negar();
         }
+        if (sessao.getStatus() == SessaoChatStatus.ACTIVE) {
+            return new AceitarSessaoResult(toDto(sessao), null, false);
+        }
+        sessao.setStatus(SessaoChatStatus.ACTIVE);
+        sessaoChatRepository.save(sessao);
 
-        OffsetDateTime dataHora = OffsetDateTime.parse(dataHoraStr, DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-        AgendamentoRequestDTO req = new AgendamentoRequestDTO(sessao.getClienteId(), sessao.getDentistaId(), dataHora);
-        AgendamentoResponseDTO agendamento = agendamentoService.criar(req);
-
-        Mensagem msg = new Mensagem();
-        msg.setRoomId(roomId);
-        msg.setSenderId(sessao.getClienteId());
-        msg.setSenderName("Sistema");
-        msg.setRecipientId(sessao.getDentistaId());
-        msg.setContent("[SYSTEM] Agendamento confirmado para " + dataHora.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")) + ".");
-        msg.setSentAt(OffsetDateTime.now());
-        mensagemRepository.save(msg);
-
-        ChatMessageDTO systemMessage = new ChatMessageDTO(msg.getId(), msg.getRoomId(), msg.getSenderId(), msg.getSenderName(), msg.getRecipientId(), msg.getContent(), msg.getSentAt());
-        Map<String, Object> agendamentoInfo = buildAgendamentoInfoMap(agendamento);
-
-        return new AgendarConviteResult(systemMessage, agendamentoInfo, sessao.getClienteId(), sessao.getDentistaId());
+        Optional<AgendamentoResponseDTO> avaliacao =
+                agendamentoService.agendarAvaliacaoInicial(sessao.getClienteId(), sessao.getDentistaId());
+        String texto = avaliacao
+                .map(a -> "Conversa iniciada. Avaliação inicial reservada para " + formatar(a.inicioAt()) + ".")
+                .orElse("Conversa iniciada.");
+        return new AceitarSessaoResult(toDto(sessao),
+                salvar(sessao, sessao.getDentistaId(), "Sistema", SISTEMA + texto), avaliacao.isPresent());
     }
 
+    @Transactional
+    public ChatMessageDTO agendarConvite(UUID roomId, String dataHoraStr, Ator ator) {
+        SessaoChat sessao = sessaoAtiva(roomId, ator.id());
+        if (!sessao.getClienteId().equals(ator.id())) {
+            Ator.negar();
+        }
+        OffsetDateTime dataHora;
+        try {
+            dataHora = OffsetDateTime.parse(String.valueOf(dataHoraStr));
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("Data e hora inválidas.");
+        }
+        agendamentoService.criar(new AgendamentoRequestDTO(sessao.getClienteId(), sessao.getDentistaId(), dataHora));
+        return salvar(sessao, ator.id(), "Sistema", SISTEMA + "Agendamento confirmado para " + formatar(dataHora) + ".");
+    }
+
+    @Transactional(readOnly = true)
     public List<SessaoChatDetalheDTO> getSessoesPorUsuario(UUID userId) {
         List<SessaoChat> sessoes = sessaoChatRepository.findByParticipanteId(userId);
-        List<SessaoChatDetalheDTO> detalhes = new java.util.ArrayList<>();
-
-        for (SessaoChat s : sessoes) {
-            String clienteNome = "Paciente";
-            String dentistaNome = "Dentista";
-            
-            Usuario cliente = usuarioRepository.findById(s.getClienteId()).orElse(null);
-            if (cliente != null) clienteNome = cliente.getNome();
-
-            Usuario dentista = usuarioRepository.findById(s.getDentistaId()).orElse(null);
-            if (dentista != null) dentistaNome = dentista.getNome();
-
-            detalhes.add(new SessaoChatDetalheDTO(
-                s.getId(),
-                s.getClienteId(),
-                clienteNome,
-                s.getDentistaId(),
-                dentistaNome,
-                s.getStatus()
-            ));
-        }
-
-        return detalhes;
+        List<UUID> ids = sessoes.stream().flatMap(s -> Stream.of(s.getClienteId(), s.getDentistaId())).distinct().toList();
+        Map<UUID, Usuario> usuarios = usuarioRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(Usuario::getId, Function.identity()));
+        return sessoes.stream()
+                .map(s -> new SessaoChatDetalheDTO(
+                        s.getId(),
+                        s.getClienteId(), nomeOu(usuarios.get(s.getClienteId()), "Paciente"),
+                        s.getDentistaId(), nomeOu(usuarios.get(s.getDentistaId()), "Dentista"),
+                        s.getStatus()))
+                .toList();
     }
 
-    private Map<String, Object> buildAgendamentoInfoMap(AgendamentoResponseDTO agendamento) {
-        Map<String, Object> dtoAgendamento = new HashMap<>();
-        dtoAgendamento.put("id", agendamento.id());
-        dtoAgendamento.put("dentistaId", agendamento.dentistaId());
-        dtoAgendamento.put("clienteId", agendamento.pacienteId());
-        Usuario cliente = usuarioRepository.findById(agendamento.pacienteId()).orElse(null);
-        dtoAgendamento.put("clienteNome", cliente != null ? cliente.getNome() : "Desconhecido");
-        dtoAgendamento.put("inicioAt", agendamento.inicioAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
-        dtoAgendamento.put("fimAt", agendamento.fimAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
-        return dtoAgendamento;
+    private SessaoChat sessaoDoParticipante(UUID roomId, UUID userId) {
+        SessaoChat sessao = sessaoChatRepository.findById(roomId)
+                .orElseThrow(() -> new IllegalArgumentException("Conversa não encontrada."));
+        if (!sessao.getClienteId().equals(userId) && !sessao.getDentistaId().equals(userId)) {
+            Ator.negar();
+        }
+        return sessao;
+    }
+
+    private SessaoChat sessaoAtiva(UUID roomId, UUID userId) {
+        SessaoChat sessao = sessaoDoParticipante(roomId, userId);
+        if (sessao.getStatus() != SessaoChatStatus.ACTIVE) {
+            throw new IllegalStateException("A conversa ainda não foi aceita.");
+        }
+        return sessao;
+    }
+
+    private void exigirPerfil(UUID usuarioId, Perfil perfil, String mensagem) {
+        usuarioRepository.findById(usuarioId)
+                .filter(u -> u.getPerfil() == perfil)
+                .orElseThrow(() -> new IllegalArgumentException(mensagem));
+    }
+
+    private String nomeDe(UUID usuarioId) {
+        return nomeOu(usuarioRepository.findById(usuarioId).orElse(null), "Usuário");
+    }
+
+    private static String nomeOu(Usuario usuario, String padrao) {
+        return usuario != null ? usuario.getNome() : padrao;
+    }
+
+    private static String formatar(OffsetDateTime dataHora) {
+        return dataHora.atZoneSameInstant(ZONA).format(DATA_HORA);
+    }
+
+    private ChatMessageDTO salvar(SessaoChat sessao, UUID remetenteId, String remetenteNome, String conteudo) {
+        Mensagem msg = new Mensagem();
+        msg.setRoomId(sessao.getId().toString());
+        msg.setSenderId(remetenteId);
+        msg.setSenderName(remetenteNome);
+        msg.setRecipientId(remetenteId.equals(sessao.getClienteId()) ? sessao.getDentistaId() : sessao.getClienteId());
+        msg.setContent(conteudo);
+        msg.setSentAt(OffsetDateTime.now());
+        return toDto(mensagemRepository.save(msg));
+    }
+
+    private static ChatMessageDTO toDto(Mensagem m) {
+        return new ChatMessageDTO(m.getId(), m.getRoomId(), m.getSenderId(), m.getSenderName(), m.getRecipientId(), m.getContent(), m.getSentAt());
+    }
+
+    private static SessaoChatResponseDTO toDto(SessaoChat s) {
+        return new SessaoChatResponseDTO(s.getId(), s.getClienteId(), s.getDentistaId(), s.getStatus());
     }
 }

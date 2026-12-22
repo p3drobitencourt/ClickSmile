@@ -36,6 +36,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         String perfil = row[4] != null ? row[4].toString() : null;
         
         GrantedAuthority auth = new SimpleGrantedAuthority("ROLE_" + perfil);
-        return new User(email, senhaHash, Collections.singletonList(auth));
+        boolean ativo = row[5] != null && "ACTIVE".equals(row[5].toString());
+        return new User(email, senhaHash, ativo, true, true, true, Collections.singletonList(auth));
     }
 }

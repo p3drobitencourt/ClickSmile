@@ -112,6 +112,38 @@ public class RegistrationService {
         }
     }
 
+    /** Cria recepcionista ou dentista na clínica de quem está autenticado (TenantContext já definido pelo filtro). */
+    @Transactional
+    public Usuario criarMembro(projetosSpringcom.example.ClickSmile.dto.NovoMembroDTO dto) {
+        Usuario membro;
+        if (dto.perfil() == Perfil.DENTISTA) {
+            if (isBlank(dto.cro()) || isBlank(dto.especialidade())) {
+                throw new IllegalArgumentException("Para dentista, informe CRO e especialidade.");
+            }
+            if (dentistaRepository.existsByCro(dto.cro().trim())) {
+                throw new IllegalArgumentException("Já existe um dentista com este CRO.");
+            }
+            Dentista dentista = new Dentista();
+            dentista.setCro(dto.cro().trim());
+            dentista.setEspecialidade(dto.especialidade().trim());
+            membro = dentista;
+        } else if (dto.perfil() == Perfil.RECEPCAO) {
+            membro = new Usuario();
+        } else {
+            throw new IllegalArgumentException("Só é possível cadastrar recepcionistas e dentistas.");
+        }
+
+        String email = dto.email().trim().toLowerCase(Locale.ROOT);
+        if (!usuarioRepository.findAuthUserByEmailBypassingRls(email).isEmpty()) {
+            throw new IllegalArgumentException("Já existe um usuário com este e-mail.");
+        }
+        membro.setNome(dto.nome().trim());
+        membro.setEmail(email);
+        membro.setSenha(passwordEncoder.encode(dto.senha()));
+        membro.setPerfil(dto.perfil());
+        return usuarioRepository.save(membro);
+    }
+
     private TenantClinica createTenant(RegisterRequest request, String cnpj) {
         TenantClinica tenant = new TenantClinica();
         tenant.setId(UUID.randomUUID());

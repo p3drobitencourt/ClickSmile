@@ -1,11 +1,11 @@
 package projetosSpringcom.example.ClickSmile.controller;
 
+import projetosSpringcom.example.ClickSmile.security.Ator;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
-import projetosSpringcom.example.ClickSmile.domain.Usuario;
 import projetosSpringcom.example.ClickSmile.service.UsuarioService;
 
 import java.util.Map;
@@ -44,21 +44,21 @@ public class UsuarioController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Usuario> findById(@PathVariable UUID id) {
+    public ResponseEntity<Map<String, Object>> findById(@PathVariable UUID id) {
+        Map<String, Object> perfil;
         try {
-            return ResponseEntity.ok(usuarioService.findById(id));
+            perfil = usuarioService.getProfile(id);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();
         }
+        Ator.atual().exigirProprioOuEquipe(id);
+        return ResponseEntity.ok(perfil);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<?> atualizarCadastro(@PathVariable UUID id, @RequestBody Map<String, String> body) {
-        try {
-            usuarioService.update(id, body);
-            return ResponseEntity.ok().build();
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.notFound().build();
-        }
+    public ResponseEntity<Void> atualizarCadastro(@PathVariable UUID id, @RequestBody Map<String, String> body) {
+        Ator.atual().exigirProprioOuAdmin(id);
+        usuarioService.update(id, body);
+        return ResponseEntity.ok().build();
     }
 }

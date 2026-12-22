@@ -64,6 +64,7 @@ public class WebSocketInterceptorTest {
         // Cria mensagem STOMP CONNECT com o token
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECT);
         accessor.setNativeHeader("Authorization", "Bearer valid-token");
+        accessor.setLeaveMutable(true); // como o Spring faz ao receber do socket
         accessor.setSessionAttributes(new java.util.HashMap<>());
         Message<?> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
         
