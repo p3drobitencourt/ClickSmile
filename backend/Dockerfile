@@ -25,6 +25,5 @@ COPY --from=builder /app/app.jar .
 # Configuração Railway / Render
 EXPOSE 8080 10000
 
-# Instância pequena (512 MB, fração de CPU): o ZGC e a compilação completa deixavam a inicialização
-# acima de 3 minutos, e o Render desistia da versão nova e voltava para a anterior.
+# Mesmas opções do Dockerfile da raiz, que é o usado pelo Render: inicialização mais rápida em instância pequena.
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-jar", "app.jar"]
