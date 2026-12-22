@@ -1,3 +1,5 @@
+> **Registro histórico.** Descreve o estado do sistema na data do teste e não foi atualizado com as correções posteriores.
+
 # DIAGNÓSTICO E2E: PRODUÇÃO (RENDER / SUPABASE)
 
 Este relatório reflete a execução real contra o backend de produção (`https://clicksmile-backend.onrender.com`) e o frontend (`https://click-smile.vercel.app`) no estado em que se encontram, sem nenhuma modificação de código neste passo.

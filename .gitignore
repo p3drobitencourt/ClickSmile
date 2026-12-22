@@ -1,0 +1,11 @@
+.idea/
+*.iml
+.env
+.env.*
+!.env.example
+.DS_Store
+frontend/playwright-report/
+frontend/test-results/
+backend/build/
+backend/.gradle/
+node_modules/
