@@ -25,4 +25,6 @@ COPY --from=builder /app/app.jar .
 # Configuração Railway / Render
 EXPOSE 8080 10000
 
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-XX:+UseZGC", "-jar", "app.jar"]
+# Instância pequena (512 MB, fração de CPU): o ZGC e a compilação completa deixavam a inicialização
+# acima de 3 minutos, e o Render desistia da versão nova e voltava para a anterior.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-jar", "app.jar"]
