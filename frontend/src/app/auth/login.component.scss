@@ -187,3 +187,32 @@ button[type='submit']:disabled {
     border-radius: 26px;
   }
 }
+
+.auth-extra {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auth-extra .link-button,
+.auth-ajuda a,
+.auth-rodape {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: #bae6fd;
+  font-size: 0.9rem;
+  text-decoration: underline;
+}
+
+.auth-ajuda {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.auth-rodape {
+  display: inline-block;
+  margin-top: 16px;
+}

@@ -19,8 +19,14 @@
 
       <label>
         <span>Senha</span>
-        <input type="password" formControlName="senha" autocomplete="current-password" placeholder="Digite sua senha" />
+        <input [type]="mostrarSenha ? 'text' : 'password'" formControlName="senha" autocomplete="current-password" placeholder="Digite sua senha" />
       </label>
+
+      <div class="auth-extra">
+        <button type="button" class="link-button" [attr.aria-pressed]="mostrarSenha" (click)="mostrarSenha = !mostrarSenha">{{ mostrarSenha ? 'Ocultar senha' : 'Mostrar senha' }}</button>
+        <button type="button" class="link-button" [attr.aria-expanded]="ajudaSenha" (click)="ajudaSenha = !ajudaSenha">Esqueci a senha</button>
+      </div>
+      <p *ngIf="ajudaSenha" class="auth-ajuda" role="status">Fale com a administração da sua clínica. Ela cria uma senha nova para você na hora, e depois você troca em Minha conta.</p>
 
       <p *ngIf="erro" class="error-box" role="alert">{{ erro }}</p>
 
@@ -28,5 +34,6 @@
         {{ loading ? 'Entrando...' : 'Entrar' }}
       </button>
     </form>
+    <a routerLink="/privacidade" class="auth-rodape">Privacidade</a>
   </div>
 </section>

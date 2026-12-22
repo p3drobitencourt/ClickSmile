@@ -7,13 +7,14 @@ import { AuthService } from '../auth/auth.service';
 import { AgendamentoService } from '../services/agendamento';
 import { AgendamentoResumo } from '../services/agendamento.models';
 import { ChatService } from '../services/chat.service';
-import { rotulo } from '../shared/data';
+import { MarcarConsultaComponent } from '../shared/components/marcar-consulta.component';
+import { situacaoConsulta } from '../shared/data';
 import { ToastService } from '../shared/toast.service';
 
 @Component({
   selector: 'app-meus-agendamentos',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, MarcarConsultaComponent],
   templateUrl: './meus-agendamentos.component.html',
 })
 export class MeusAgendamentosComponent implements OnInit {
@@ -25,6 +26,7 @@ export class MeusAgendamentosComponent implements OnInit {
 
   paraCancelar: AgendamentoResumo | null = null;
   cancelLoading = false;
+  paraRemarcar: AgendamentoResumo | null = null;
 
   private toast = inject(ToastService);
   private auth = inject(AuthService);
@@ -55,12 +57,17 @@ export class MeusAgendamentosComponent implements OnInit {
       });
   }
 
+  remarcada(): void {
+    this.paraRemarcar = null;
+    this.carregar();
+  }
+
   futura(a: AgendamentoResumo): boolean {
     return a.status !== 'CANCELADO' && new Date(a.inicioAt).getTime() > Date.now();
   }
 
   situacao(a: AgendamentoResumo): string {
-    return a.status !== 'CANCELADO' && !this.futura(a) ? 'Realizada' : rotulo(a.status);
+    return situacaoConsulta(a.status, a.inicioAt);
   }
 
   iniciarChat(dentistaId?: string | number): void {

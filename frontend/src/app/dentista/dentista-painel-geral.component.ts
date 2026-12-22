@@ -17,12 +17,14 @@ import { AgendamentoService } from '../services/agendamento';
 import { AgendamentoResumo } from '../services/agendamento.models';
 import { ChatService, SessaoChatDetalhe, SessaoChatStatus } from '../services/chat.service';
 import { ConversaComponent } from '../shared/components/conversa.component';
+import { MarcarConsultaComponent } from '../shared/components/marcar-consulta.component';
+import { dataLocal, situacaoConsulta } from '../shared/data';
 import { ToastService } from '../shared/toast.service';
 
 @Component({
   selector: 'app-dentista-painel-geral',
   standalone: true,
-  imports: [CommonModule, RouterLink, FullCalendarModule, ConversaComponent],
+  imports: [CommonModule, RouterLink, FullCalendarModule, ConversaComponent, MarcarConsultaComponent],
   templateUrl: './dentista-painel-geral.component.html',
   styleUrl: './dentista-painel-geral.component.scss'
 })
@@ -34,6 +36,10 @@ export class DentistaPainelGeralComponent implements OnInit {
 
   consulta: AgendamentoResumo | null = null;
   cancelando = false;
+  registrando = false;
+  marcacao: { data: string; remarcar: AgendamentoResumo | null } | null = null;
+  meuNome = '';
+  readonly situacao = situacaoConsulta;
   abrindoChat = false;
 
   calendarOptions: CalendarOptions = {
@@ -52,6 +58,7 @@ export class DentistaPainelGeralComponent implements OnInit {
     eventDurationEditable: false,
     longPressDelay: 400,
     eventAllow: (_, evento) => !!evento?.start && evento.start.getTime() > Date.now(),
+    dateClick: (info) => this.marcar(dataLocal(info.date)),
     eventClick: (info) => this.abrirConsulta(info),
     eventDrop: (info) => this.reagendar(info),
     events: []
@@ -63,7 +70,7 @@ export class DentistaPainelGeralComponent implements OnInit {
   private chat = inject(ChatService);
   private toast = inject(ToastService);
   private destroyRef = inject(DestroyRef);
-  private readonly dentistaId = this.auth.getSubject() ?? '';
+  readonly dentistaId = this.auth.getSubject() ?? '';
 
   get pendentes(): number {
     return this.sessoes.filter((s) => s.status === SessaoChatStatus.PENDING).length;
@@ -74,6 +81,7 @@ export class DentistaPainelGeralComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.auth.getProfile().then((p) => (this.meuNome = p?.nome ?? ''));
     this.carregarAgenda();
     this.carregarSessoes();
     this.agendas.getByDentist(this.dentistaId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -141,6 +149,37 @@ export class DentistaPainelGeralComponent implements OnInit {
       });
   }
 
+  marcar(data = dataLocal()): void {
+    if (data < dataLocal()) return;
+    this.marcacao = { data, remarcar: null };
+  }
+
+  remarcarConsulta(): void {
+    if (!this.consulta) return;
+    this.marcacao = { data: dataLocal(), remarcar: this.consulta };
+    this.consulta = null;
+  }
+
+  marcacaoSalva(): void {
+    this.marcacao = null;
+    this.carregarAgenda();
+  }
+
+  registrarPresenca(compareceu: boolean): void {
+    if (!this.consulta || this.registrando) return;
+    this.registrando = true;
+    this.agendamentoService.registrarPresenca(String(this.consulta.id), compareceu)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.registrando = false)))
+      .subscribe({
+        next: () => {
+          this.toast.show(compareceu ? 'Consulta marcada como realizada.' : 'Falta registrada.', 'Presença registrada', 'success');
+          this.consulta = null;
+          this.carregarAgenda();
+        },
+        error: () => undefined, // o interceptor já avisou
+      });
+  }
+
   cancelarConsulta(): void {
     if (!this.consulta || this.cancelando) return;
     this.cancelando = true;
@@ -195,7 +234,7 @@ export class DentistaPainelGeralComponent implements OnInit {
               start: a.inicioAt,
               end: a.fimAt,
               editable: !passou,
-              classNames: passou ? ['consulta-passada'] : [],
+              classNames: a.status === 'NAO_COMPARECEU' ? ['consulta-passada', 'consulta-falta'] : passou ? ['consulta-passada'] : [],
               extendedProps: { consulta: a },
             };
           }),

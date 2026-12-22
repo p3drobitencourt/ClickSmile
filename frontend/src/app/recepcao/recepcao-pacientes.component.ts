@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AgendamentoService } from '../services/agendamento';
 import { AgendamentoResumo } from '../services/agendamento.models';
-import { rotulo } from '../shared/data';
+import { situacaoConsulta } from '../shared/data';
 import { ToastService } from '../shared/toast.service';
 import { RecepcaoService, Paciente } from './services/recepcao.service';
 
@@ -54,7 +54,7 @@ import { RecepcaoService, Paciente } from './services/recepcao.service';
             <tr *ngFor="let paciente of pacientesFiltrados" class="hover:bg-cs-surface transition-colors">
               <td class="p-4">
                 <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-full bg-emerald-500/20 text-cs-success flex items-center justify-center font-bold text-lg">
+                  <div class="w-10 h-10 shrink-0 rounded-full bg-emerald-500/20 text-cs-success flex items-center justify-center font-bold text-lg">
                     {{ (paciente.nome || 'P').charAt(0) }}
                   </div>
                   <div>
@@ -66,7 +66,8 @@ import { RecepcaoService, Paciente } from './services/recepcao.service';
                 <p class="text-sm text-cs-muted">{{ paciente.email || 'Sem e-mail' }}</p>
                 <p class="text-xs text-cs-muted">{{ paciente.telefone || 'Sem telefone' }}</p>
               </td>
-              <td class="p-4 text-right">
+              <td class="p-4 text-right whitespace-nowrap">
+                <button *ngIf="!paciente.temAcesso" type="button" (click)="abrirModal(paciente)" class="mr-2 px-3 py-2 rounded-lg border border-cs-border text-cs-text text-sm font-medium">Editar</button>
                 <button type="button" (click)="verHistorico(paciente)" class="px-3 py-2 rounded-lg border border-cs-border text-cs-text text-sm font-medium">Ver histórico</button>
               </td>
             </tr>
@@ -87,7 +88,7 @@ import { RecepcaoService, Paciente } from './services/recepcao.service';
         <ul class="list-none m-0 p-0 max-h-80 overflow-y-auto divide-y divide-cs-border">
           <li *ngFor="let a of historico" class="py-3 flex justify-between gap-3 text-sm">
             <span>{{ a.inicioAt | date:"dd/MM/yyyy 'às' HH:mm" }}<br><span class="text-cs-muted">Dr(a). {{ a.dentistaNome }}</span></span>
-            <span class="text-cs-muted">{{ rotulo(a.status) }}</span>
+            <span class="text-cs-muted">{{ situacao(a.status, a.inicioAt) }}</span>
           </li>
         </ul>
         <button type="button" (click)="historicoDe = null" class="w-full mt-4 py-2.5 border border-cs-border rounded-lg font-medium">Fechar</button>
@@ -95,9 +96,9 @@ import { RecepcaoService, Paciente } from './services/recepcao.service';
     </div>
 
     <div *ngIf="modalAberto" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-      <div role="dialog" aria-modal="true" aria-label="Cadastrar paciente" class="bg-cs-panel border border-cs-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div role="dialog" aria-modal="true" [attr.aria-label]="novoPaciente.id ? 'Editar paciente' : 'Cadastrar paciente'" class="bg-cs-panel border border-cs-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
         <div class="p-6 border-b border-cs-border flex justify-between items-center">
-          <h2 class="text-xl font-bold text-cs-text">Cadastrar Paciente</h2>
+          <h2 class="text-xl font-bold text-cs-text">{{ novoPaciente.id ? 'Editar Paciente' : 'Cadastrar Paciente' }}</h2>
           <button type="button" aria-label="Fechar" (click)="fecharModal()" class="text-cs-muted hover:text-cs-text transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -121,7 +122,7 @@ import { RecepcaoService, Paciente } from './services/recepcao.service';
               <input id="novo-3" type="text" [(ngModel)]="novoPaciente.telefone" name="telefone"
                      class="w-full bg-cs-bg border border-cs-border rounded-lg px-4 py-2.5 text-sm text-cs-text focus:ring-2 focus:ring-cs-primary transition-all">
             </div>
-            <div>
+            <div *ngIf="!novoPaciente.id">
               <label for="novo-4" class="block text-sm font-medium text-cs-muted mb-1">CPF / Documento</label>
               <input id="novo-4" type="text" [(ngModel)]="novoPaciente.cpf" name="cpf"
                      class="w-full bg-cs-bg border border-cs-border rounded-lg px-4 py-2.5 text-sm text-cs-text focus:ring-2 focus:ring-cs-primary transition-all">
@@ -149,7 +150,7 @@ export class RecepcaoPacientesComponent implements OnInit {
   novoPaciente: Partial<Paciente> = {};
   historicoDe: Paciente | null = null;
   historico: AgendamentoResumo[] | null = null;
-  readonly rotulo = rotulo;
+  readonly situacao = situacaoConsulta;
 
   private recepcaoService = inject(RecepcaoService);
   private agendamentos = inject(AgendamentoService);
@@ -187,8 +188,8 @@ export class RecepcaoPacientesComponent implements OnInit {
     });
   }
 
-  abrirModal() {
-    this.novoPaciente = {};
+  abrirModal(paciente?: Paciente) {
+    this.novoPaciente = paciente ? { id: paciente.id, nome: paciente.nome, email: paciente.email, telefone: paciente.telefone } : {};
     this.modalAberto = true;
   }
 
@@ -202,10 +203,11 @@ export class RecepcaoPacientesComponent implements OnInit {
       return;
     }
     this.salvando = true;
-    this.recepcaoService.criarPaciente(this.novoPaciente).subscribe({
+    const { id, ...dados } = this.novoPaciente;
+    (id ? this.recepcaoService.atualizarPaciente(id, dados) : this.recepcaoService.criarPaciente(dados)).subscribe({
       next: (p) => {
         this.salvando = false;
-        this.toast.show(`${p.nome} já pode ter consultas marcadas.`, 'Paciente cadastrado', 'success');
+        this.toast.show(id ? 'Os dados foram atualizados.' : `${p.nome} já pode ter consultas marcadas.`, id ? 'Paciente salvo' : 'Paciente cadastrado', 'success');
         this.fecharModal();
         this.carregarPacientes();
       },

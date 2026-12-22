@@ -11,6 +11,7 @@ export interface AdminMetrics {
   agendamentosConcluidos: number;
   agendamentosCancelados: number;
   taxaCancelamento: number;
+  faltas: number;
 }
 
 export interface AdminUsuario {
@@ -53,6 +54,10 @@ export class AdminService {
 
   criarMembro(membro: NovoMembro): Observable<AdminUsuario> {
     return this.http.post<AdminUsuario>(this.runtime.api('/api/admin/usuarios'), membro);
+  }
+
+  redefinirSenha(userId: string, nova: string): Observable<void> {
+    return this.http.patch<void>(this.runtime.api(`/api/admin/usuarios/${userId}/senha`), { nova });
   }
 
   toggleUserStatus(userId: string, newStatus: string): Observable<any> {

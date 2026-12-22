@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import projetosSpringcom.example.ClickSmile.domain.Usuario;
@@ -25,17 +26,20 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final UsuarioRepository usuarioRepository;
     private final RegistrationService registrationService;
+    private final PasswordEncoder passwordEncoder;
 
     public AuthService(AuthenticationManager authenticationManager,
                        JwtService jwtService,
                        RefreshTokenService refreshTokenService,
                        UsuarioRepository usuarioRepository,
-                       RegistrationService registrationService) {
+                       RegistrationService registrationService,
+                       PasswordEncoder passwordEncoder) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
         this.usuarioRepository = usuarioRepository;
         this.registrationService = registrationService;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional
@@ -118,6 +122,29 @@ public class AuthService {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    /** Troca a própria senha e encerra as outras sessões; este navegador recebe uma sessão nova. */
+    @Transactional
+    public void trocarSenha(java.util.UUID id, String atual, String nova, HttpServletResponse response) {
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
+        if (atual == null || !passwordEncoder.matches(atual, usuario.getSenha())) {
+            throw new IllegalArgumentException("A senha atual não confere.");
+        }
+        usuario.setSenha(passwordEncoder.encode(nova));
+        usuarioRepository.save(usuario);
+        refreshTokenService.createRefreshToken(usuario, response);
+    }
+
+    /** A administração define uma senha nova para alguém da própria clínica; as sessões abertas caem. */
+    @Transactional
+    public void redefinirSenha(java.util.UUID id, String nova) {
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
+        usuario.setSenha(passwordEncoder.encode(nova));
+        usuarioRepository.save(usuario);
+        refreshTokenService.revokeAllForUser(usuario);
     }
 
     @Transactional

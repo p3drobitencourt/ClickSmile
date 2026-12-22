@@ -66,7 +66,7 @@ export const recepcaoGuard: CanActivateFn = async () => {
   }
 
   const profile = await auth.getProfile();
-  return profile?.perfil === 'RECEPCAO' ? true : goHome(router, profile?.perfil);
+  return profile?.perfil === 'RECEPCAO' || profile?.perfil === 'TENANT_ADMIN' ? true : goHome(router, profile?.perfil);
 };
 
 export const adminGuard: CanActivateFn = async () => {

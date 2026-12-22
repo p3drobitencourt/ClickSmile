@@ -128,4 +128,41 @@ class AgendamentoServiceTest {
         AgendaResponseDTO vazia = AgendaResponseDTO.empty(dentistaId);
         return new AgendaResponseDTO(UUID.randomUUID(), dentistaId, vazia.timezone(), 30, vazia.horaInicioPadrao(), vazia.horaFimPadrao(), vazia.regras(), true);
     }
+
+    private Agendamento consulta(UUID dentistaId, OffsetDateTime inicio) {
+        Dentista dentista = new Dentista();
+        dentista.setId(dentistaId);
+        Agendamento a = new Agendamento();
+        a.setId(UUID.randomUUID());
+        a.setDentista(dentista);
+        a.setPaciente(new Paciente());
+        a.setInicioAt(inicio);
+        a.setFimAt(inicio.plusMinutes(30));
+        a.setStatus(StatusAgendamento.CONFIRMADO);
+        lenient().when(agendamentoRepository.findById(a.getId())).thenReturn(Optional.of(a));
+        lenient().when(agendamentoRepository.save(any(Agendamento.class))).thenAnswer(i -> i.getArgument(0));
+        return a;
+    }
+
+    @Test
+    void presencaSoDepoisDoHorarioEPeloDentistaOuEquipe() {
+        UUID dentistaId = UUID.randomUUID();
+        Ator dentista = new Ator(dentistaId, Perfil.DENTISTA);
+        Agendamento passada = consulta(dentistaId, OffsetDateTime.now().minusHours(1));
+        Agendamento futura = consulta(dentistaId, OffsetDateTime.now().plusHours(1));
+
+        assertEquals(StatusAgendamento.NAO_COMPARECEU, service.registrarPresenca(passada.getId(), false, dentista).status());
+        assertEquals(StatusAgendamento.CONCLUIDO, service.registrarPresenca(passada.getId(), true, dentista).status());
+        assertThrows(IllegalStateException.class, () -> service.registrarPresenca(futura.getId(), true, dentista));
+        Ator outro = new Ator(UUID.randomUUID(), Perfil.DENTISTA);
+        assertThrows(AccessDeniedException.class, () -> service.registrarPresenca(passada.getId(), true, outro));
+    }
+
+    @Test
+    void naoRemarcaConsultaQueJaAconteceu() {
+        UUID dentistaId = UUID.randomUUID();
+        Agendamento passada = consulta(dentistaId, OffsetDateTime.now().minusHours(1));
+        assertThrows(IllegalStateException.class,
+            () -> service.reagendar(passada.getId(), OffsetDateTime.now().plusDays(1), new Ator(dentistaId, Perfil.DENTISTA)));
+    }
 }

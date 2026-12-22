@@ -50,6 +50,10 @@ export class AuthService {
       .then(r => this.setSession(r));
   }
 
+  trocarSenha(atual: string, nova: string) {
+    return firstValueFrom(this.http.post<void>('/api/usuarios/me/senha', { atual, nova }, { withCredentials: true }));
+  }
+
   logout() {
     this.clearSession();
     // Sem isso o cookie continua válido e a próxima visita entra sozinha na conta.

@@ -49,7 +49,7 @@ public class RecepcaoService {
                     email = p.getPacienteUsuario().getEmail();
                     telefone = p.getPacienteUsuario().getTelefone();
                 }
-                return new PacienteResponseDTO(p.getId(), p.getNome(), email, telefone);
+                return new PacienteResponseDTO(p.getId(), p.getNome(), email, telefone, p.getPacienteUsuario() != null);
             })
             .toList();
     }
@@ -66,7 +66,7 @@ public class RecepcaoService {
         p.setCreatedAt(OffsetDateTime.now());
         
         p = pacienteRepository.save(p);
-        return new PacienteResponseDTO(p.getId(), p.getNome(), p.getEmail(), p.getTelefone());
+        return new PacienteResponseDTO(p.getId(), p.getNome(), p.getEmail(), p.getTelefone(), p.getPacienteUsuario() != null);
     }
 
     @Transactional
@@ -74,14 +74,18 @@ public class RecepcaoService {
         Paciente p = pacienteRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("Paciente não encontrado"));
             
-        p.setNome(dto.getNome());
+        if (p.getPacienteUsuario() != null) {
+            throw new IllegalStateException("Este paciente tem acesso ao sistema e atualiza os próprios dados em Meu Perfil.");
+        }
+        p.setNome(dto.getNome().trim());
         p.setEmail(vazioParaNulo(dto.getEmail()));
         p.setTelefone(vazioParaNulo(dto.getTelefone()));
-        p.setDocumento(vazioParaNulo(dto.getCpf()));
-        p.setDataNascimento(dto.getDataNascimento());
+        // A tela de edição não mostra documento e nascimento; ausência não significa apagar.
+        if (vazioParaNulo(dto.getCpf()) != null) p.setDocumento(dto.getCpf().trim());
+        if (dto.getDataNascimento() != null) p.setDataNascimento(dto.getDataNascimento());
         
         p = pacienteRepository.save(p);
-        return new PacienteResponseDTO(p.getId(), p.getNome(), p.getEmail(), p.getTelefone());
+        return new PacienteResponseDTO(p.getId(), p.getNome(), p.getEmail(), p.getTelefone(), p.getPacienteUsuario() != null);
     }
 
     @Transactional

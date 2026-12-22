@@ -11,6 +11,7 @@ const ROTULOS: Record<string, string> = {
   PENDENTE: 'Pendente',
   CANCELADO: 'Cancelada',
   CONCLUIDO: 'Realizada',
+  NAO_COMPARECEU: 'Faltou',
   PENDING: 'Aguardando aceite',
   REJECTED: 'Recusada',
   CLOSED: 'Encerrada',
@@ -22,4 +23,9 @@ const ROTULOS: Record<string, string> = {
 
 export function rotulo(codigo?: string | null): string {
   return codigo ? ROTULOS[codigo] ?? codigo : '';
+}
+
+/** Texto da situação de uma consulta. Confirmada cujo horário passou conta como realizada até alguém registrar a falta. */
+export function situacaoConsulta(status: string | undefined, inicioAt: string): string {
+  return status === 'CONFIRMADO' && new Date(inicioAt).getTime() <= Date.now() ? 'Realizada' : rotulo(status);
 }

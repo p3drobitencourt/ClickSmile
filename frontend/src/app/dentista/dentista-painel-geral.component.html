@@ -3,11 +3,14 @@
     <header class="bg-cs-surface p-5 lg:p-6 rounded-xl shadow-sm border border-cs-border flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold m-0">Painel do Dentista</h1>
-        <p class="text-cs-muted text-sm mt-1 mb-0">Toque em uma consulta para ver opções. Arraste para mudar o horário.</p>
+        <p class="text-cs-muted text-sm mt-1 mb-0">Toque em uma consulta para ver opções ou em um horário vazio para marcar.</p>
       </div>
+      <div class="flex flex-wrap gap-2">
+      <button type="button" (click)="marcar()" class="px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-medium">Marcar consulta</button>
       <button type="button" (click)="chatAberto = true" class="lg:hidden px-4 py-2.5 rounded-lg bg-sky-700 text-white font-medium">
         Conversas<span *ngIf="pendentes"> ({{ pendentes }})</span>
       </button>
+      </div>
     </header>
 
     <div *ngIf="semHorarios" class="p-4 rounded-xl border border-cs-warning/40 bg-cs-warning/10 text-sm flex flex-wrap items-center justify-between gap-3">
@@ -47,13 +50,24 @@
   <div *ngIf="consulta as c" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" (click)="fecharConsulta()">
     <div role="dialog" aria-modal="true" aria-labelledby="titulo-consulta" class="bg-cs-panel border border-cs-border rounded-xl shadow-xl w-full max-w-md p-6" (click)="$event.stopPropagation()">
       <h2 id="titulo-consulta" class="text-xl font-bold m-0 mb-1">{{ c.pacienteNome }}</h2>
-      <p class="text-cs-muted m-0 mb-5 first-letter:uppercase">{{ c.inicioAt | date:"EEEE, dd/MM/yyyy" }}, {{ c.inicioAt | date:'HH:mm' }} às {{ c.fimAt | date:'HH:mm' }}</p>
+      <p class="text-cs-muted m-0 mb-5 first-letter:uppercase">{{ c.inicioAt | date:"EEEE, dd/MM/yyyy" }}, {{ c.inicioAt | date:'HH:mm' }} às {{ c.fimAt | date:'HH:mm' }} · {{ situacao(c.status, c.inicioAt) }}</p>
       <p *ngIf="!c.pacienteUsuarioId" class="text-sm text-cs-muted">Paciente cadastrado pela recepção, sem acesso ao chat.</p>
+      <div *ngIf="!consultaFutura" class="mb-5 p-3 rounded-lg border border-cs-border">
+        <p class="m-0 mb-2 text-sm font-medium">O paciente compareceu?</p>
+        <div class="flex gap-2">
+          <button type="button" (click)="registrarPresenca(true)" [disabled]="registrando" class="flex-1 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium disabled:opacity-60">Sim, compareceu</button>
+          <button type="button" (click)="registrarPresenca(false)" [disabled]="registrando" class="flex-1 py-2 rounded-lg border border-cs-border hover:border-cs-danger text-sm font-medium disabled:opacity-60">Não, faltou</button>
+        </div>
+      </div>
       <div class="flex flex-wrap justify-end gap-3">
         <button type="button" (click)="fecharConsulta()" class="px-4 py-2.5 border border-cs-border rounded-lg font-medium">Voltar</button>
         <button *ngIf="consultaFutura" type="button" (click)="cancelarConsulta()" [disabled]="cancelando" class="px-4 py-2.5 bg-red-700 hover:bg-red-800 text-white rounded-lg font-medium disabled:opacity-60">{{ cancelando ? 'Cancelando...' : 'Cancelar consulta' }}</button>
+        <button *ngIf="consultaFutura" type="button" (click)="remarcarConsulta()" class="px-4 py-2.5 border border-cs-border rounded-lg font-medium">Remarcar</button>
         <button *ngIf="c.pacienteUsuarioId" type="button" (click)="conversarComPaciente()" [disabled]="abrindoChat" class="px-4 py-2.5 bg-sky-700 hover:bg-sky-800 text-white rounded-lg font-medium disabled:opacity-60">Conversar</button>
       </div>
     </div>
   </div>
+
+  <app-marcar-consulta *ngIf="marcacao as m" [dentistaId]="dentistaId" [dentistaNome]="meuNome" [data]="m.data" [remarcar]="m.remarcar" [souDentista]="true"
+                       (fechado)="marcacao = null" (salvo)="marcacaoSalva()"></app-marcar-consulta>
 </div>

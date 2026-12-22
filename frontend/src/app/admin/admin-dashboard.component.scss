@@ -29,8 +29,8 @@
 
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 1rem;
   margin-bottom: 2rem;
 }
 
@@ -248,4 +248,21 @@
 h1,
 h2 {
   font-weight: 700;
+}
+
+.filtros {
+  margin-bottom: 1rem;
+
+  .busca { flex: 1 1 220px; }
+}
+
+.acoes {
+  white-space: nowrap;
+
+  .btn-action:not(.btn-block):not(.btn-unblock) {
+    margin-right: 0.5rem;
+    border: 1px solid var(--cs-border);
+    background: transparent;
+    color: var(--cs-text);
+  }
 }

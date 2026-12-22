@@ -25,6 +25,10 @@ export class AdminDashboardComponent implements OnInit {
 
   novo: NovoMembro | null = null;
   criando = false;
+  termo = '';
+  filtroPerfil = '';
+  senhaDe: AdminUsuario | null = null;
+  novaSenha = '';
   readonly meuId = inject(AuthService).getSubject();
   readonly rotulo = rotulo;
 
@@ -72,6 +76,34 @@ export class AdminDashboardComponent implements OnInit {
     });
   }
 
+  get filtrados(): AdminUsuario[] {
+    const t = this.termo.trim().toLowerCase();
+    return this.usuarios.filter((u) => (!this.filtroPerfil || u.perfil === this.filtroPerfil) && (!t || u.nome.toLowerCase().includes(t) || u.email.toLowerCase().includes(t)));
+  }
+
+  abrirSenha(u: AdminUsuario) {
+    this.novaSenha = '';
+    this.senhaDe = u;
+  }
+
+  salvarSenha() {
+    const u = this.senhaDe;
+    if (!u || this.criando) return;
+    if (this.novaSenha.length < 6) {
+      this.toast.show('A senha precisa ter pelo menos 6 caracteres.', 'Revise os dados', 'warning');
+      return;
+    }
+    this.criando = true;
+    this.service.redefinirSenha(u.id, this.novaSenha).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.criando = false;
+        this.senhaDe = null;
+        this.toast.show(`Passe a nova senha para ${u.nome}. A troca pode ser feita em Minha conta.`, 'Senha redefinida', 'success');
+      },
+      error: () => (this.criando = false),
+    });
+  }
+
   toggleBlock(u: AdminUsuario) {
     if (u.status === 'ACTIVE' && !confirm(`Bloquear o acesso de ${u.nome}?`)) return;
     const newStatus = u.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE';
@@ -92,6 +124,7 @@ export class AdminDashboardComponent implements OnInit {
   fecharNovoMembro() {
     if (!this.criando) {
       this.novo = null;
+      this.senhaDe = null;
     }
   }
 

@@ -14,4 +14,6 @@ public class PacienteResponseDTO {
     private String nome;
     private String email;
     private String telefone;
+    /** Tem login próprio: só a pessoa altera os próprios dados. */
+    private boolean temAcesso;
 }

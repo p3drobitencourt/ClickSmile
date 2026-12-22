@@ -16,7 +16,9 @@
     
     <nav class="nav-links" aria-label="Navegação principal" (click)="fecharMenu()">
       <ng-container *ngIf="isAdmin">
-        <a routerLink="/admin" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">Gestão Global</a>
+        <a routerLink="/admin" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">Visão geral</a>
+        <a routerLink="/recepcao/dashboard" routerLinkActive="active">Agenda do Dia</a>
+        <a routerLink="/recepcao/pacientes" routerLinkActive="active">Pacientes</a>
       </ng-container>
 
       <ng-container *ngIf="isDentista && !isAdmin">
@@ -52,7 +54,7 @@
     <div class="user-profile">
       <div class="avatar">{{ userEmail.charAt(0).toUpperCase() }}</div>
       <div class="info">
-        <strong>Minha conta</strong>
+        <a routerLink="/conta" class="conta-link" (click)="fecharMenu()">Minha conta</a>
         <small>{{ userEmail }}</small>
         <div class="user-actions">
           <button type="button" (click)="toggleTheme($event)" class="theme-toggle">

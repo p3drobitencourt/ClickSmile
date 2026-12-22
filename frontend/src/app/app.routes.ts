@@ -19,10 +19,13 @@ const AdminDashboardComponent = () => import('./admin/admin-dashboard.component'
 
 const RecepcaoDashboardComponent = () => import('./recepcao/recepcao-dashboard.component').then((m) => m.RecepcaoDashboardComponent);
 const RecepcaoPacientesComponent = () => import('./recepcao/recepcao-pacientes.component').then((m) => m.RecepcaoPacientesComponent);
+const ContaComponent = () => import('./conta/conta.component').then((m) => m.ContaComponent);
+const PrivacidadeComponent = () => import('./privacidade/privacidade.component').then((m) => m.PrivacidadeComponent);
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
+  { path: 'privacidade', loadComponent: PrivacidadeComponent },
   { path: 'onboarding', component: OnboardingComponent, canActivate: [authGuard] },
   { 
     path: '', 
@@ -60,6 +63,7 @@ export const routes: Routes = [
           { path: 'pacientes', loadComponent: RecepcaoPacientesComponent }
         ]
       },
+      { path: 'conta', loadComponent: ContaComponent, canActivate: [authGuard] },
       { path: 'admin', loadComponent: AdminDashboardComponent, canActivate: [adminGuard] }
     ]
   },

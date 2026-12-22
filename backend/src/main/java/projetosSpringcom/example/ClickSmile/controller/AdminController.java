@@ -33,15 +33,18 @@ public class AdminController {
     private final PacienteRepository pacienteRepository;
     private final UsuarioService usuarioService;
     private final projetosSpringcom.example.ClickSmile.security.RegistrationService registrationService;
+    private final projetosSpringcom.example.ClickSmile.service.AuthService authService;
 
     public AdminController(AgendamentoRepository agendamentoRepository,
                            PacienteRepository pacienteRepository,
                            UsuarioService usuarioService,
-                           projetosSpringcom.example.ClickSmile.security.RegistrationService registrationService) {
+                           projetosSpringcom.example.ClickSmile.security.RegistrationService registrationService,
+                           projetosSpringcom.example.ClickSmile.service.AuthService authService) {
         this.agendamentoRepository = agendamentoRepository;
         this.pacienteRepository = pacienteRepository;
         this.usuarioService = usuarioService;
         this.registrationService = registrationService;
+        this.authService = authService;
     }
 
     /**
@@ -59,20 +62,22 @@ public class AdminController {
         if (endDate == null)   endDate   = java.time.OffsetDateTime.now();
 
         long totalPacientes         = pacienteRepository.count();
-        long novosPacientes         = pacienteRepository.countNovosPacientes(startDate);
+        long novosPacientes         = pacienteRepository.countNovosPacientes(startDate, endDate);
         long totalDentistas         = usuarioService.countByPerfil(Perfil.DENTISTA);
         long totalAgendamentos      = agendamentoRepository.count();
         long agendamentosConcluidos = agendamentoRepository.countRealizadas(startDate, endDate, java.time.OffsetDateTime.now());
         long agendamentosCancelados = agendamentoRepository.countByStatusAndPeriodo(
                 projetosSpringcom.example.ClickSmile.domain.StatusAgendamento.CANCELADO, startDate, endDate);
-        long totalNoPeriodo         = agendamentoRepository.countNovosAgendamentos(startDate);
+        long faltas                 = agendamentoRepository.countByStatusAndPeriodo(
+                projetosSpringcom.example.ClickSmile.domain.StatusAgendamento.NAO_COMPARECEU, startDate, endDate);
+        long totalNoPeriodo         = agendamentoRepository.countNoPeriodo(startDate, endDate);
         double taxaCancelamento     = totalNoPeriodo > 0
                 ? (double) agendamentosCancelados / totalNoPeriodo * 100
                 : 0.0;
 
         AdminMetricsDTO dto = new AdminMetricsDTO(
             totalPacientes, novosPacientes, totalDentistas, totalAgendamentos,
-            agendamentosConcluidos, agendamentosCancelados, taxaCancelamento
+            agendamentosConcluidos, agendamentosCancelados, taxaCancelamento, faltas
         );
         return ResponseEntity.ok(dto);
     }
@@ -98,6 +103,16 @@ public class AdminController {
     public AdminUsuarioDTO criarMembro(@jakarta.validation.Valid @RequestBody projetosSpringcom.example.ClickSmile.dto.NovoMembroDTO dto) {
         var u = registrationService.criarMembro(dto);
         return new AdminUsuarioDTO(u.getId(), u.getNome(), u.getEmail(), u.getPerfil().name(), u.getStatus());
+    }
+
+    /** Para quem esqueceu a senha: a administração define uma nova e repassa à pessoa. */
+    @PatchMapping("/usuarios/{id}/senha")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void redefinirSenha(@PathVariable UUID id, @jakarta.validation.Valid @RequestBody projetosSpringcom.example.ClickSmile.dto.SenhaDTO dto) {
+        if (projetosSpringcom.example.ClickSmile.security.Ator.atual().id().equals(id)) {
+            throw new IllegalArgumentException("Troque a própria senha em Minha conta.");
+        }
+        authService.redefinirSenha(id, dto.nova());
     }
 
     @PatchMapping("/usuarios/{id}/status")
