@@ -20,11 +20,13 @@ const AdminDashboardComponent = () => import('./admin/admin-dashboard.component'
 const RecepcaoDashboardComponent = () => import('./recepcao/recepcao-dashboard.component').then((m) => m.RecepcaoDashboardComponent);
 const RecepcaoPacientesComponent = () => import('./recepcao/recepcao-pacientes.component').then((m) => m.RecepcaoPacientesComponent);
 const ContaComponent = () => import('./conta/conta.component').then((m) => m.ContaComponent);
+const RedefinirSenhaComponent = () => import('./auth/redefinir-senha.component').then((m) => m.RedefinirSenhaComponent);
 const PrivacidadeComponent = () => import('./privacidade/privacidade.component').then((m) => m.PrivacidadeComponent);
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
+  { path: 'redefinir-senha', loadComponent: RedefinirSenhaComponent },
   { path: 'privacidade', loadComponent: PrivacidadeComponent },
   { path: 'onboarding', component: OnboardingComponent, canActivate: [authGuard] },
   { 

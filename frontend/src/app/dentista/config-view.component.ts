@@ -68,6 +68,7 @@ import { NominatimService } from '../services/nominatim.service';
               <div>
                 <label for="perfil-5" class="block text-sm font-medium text-cs-muted mb-1">Telefone de Contato</label>
                 <input id="perfil-5" type="tel" [(ngModel)]="perfil.telefone" placeholder="(11) 99999-9999" class="w-full px-3 py-2 bg-cs-bg border border-cs-border text-cs-text rounded-lg focus:ring-2 focus:ring-cs-primary focus:border-transparent transition-all" />
+                <p class="mt-1 mb-0 text-xs text-cs-muted">Com DDD. Seus pacientes usam este número para chamar você no WhatsApp.</p>
               </div>
             </div>
           </article>

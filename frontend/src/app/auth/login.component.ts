@@ -17,7 +17,8 @@ export class LoginComponent {
   loading = false;
   erro = '';
   mostrarSenha = false;
-  ajudaSenha = false;
+  ajudaSenha = '';
+  pedindoSenha = false;
 
   form: FormGroup;
 
@@ -26,6 +27,31 @@ export class LoginComponent {
       email: ['', [Validators.required, Validators.email]],
       senha: ['', [Validators.required, Validators.minLength(6)]],
     });
+  }
+
+  async esqueciSenha() {
+    const email = this.form.get('email')!;
+    this.erro = '';
+    this.ajudaSenha = '';
+    if (email.invalid) {
+      email.markAsTouched();
+      this.erro = 'Digite seu e-mail acima e toque de novo em "Esqueci a senha".';
+      return;
+    }
+    this.pedindoSenha = true;
+    try {
+      await this.auth.esqueciSenha(email.value);
+      this.ajudaSenha = 'Se este e-mail tiver cadastro, você vai receber um link para criar uma nova senha. Ele vale por 30 minutos. Confira também o spam.';
+    } catch (err) {
+      if ((err as { status?: number })?.status === 503) {
+        this.ajudaSenha = 'Fale com a administração da sua clínica. Ela cria uma senha nova para você na hora, e depois você troca em Minha conta.';
+      } else {
+        this.erro = mensagemDeErro(err, 'Não foi possível enviar o e-mail. Tente novamente.');
+      }
+    } finally {
+      this.pedindoSenha = false;
+      this.cdr.detectChanges();
+    }
   }
 
   async submit() {

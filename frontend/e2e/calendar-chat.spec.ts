@@ -55,14 +55,14 @@ test('paciente agenda, dentista aceita a conversa e os dois trocam mensagens', a
   await telaDentista.waitForURL('**/dentista/agenda');
 
   await telaPaciente.getByRole('button', { name: 'Abrir chat' }).click();
-  await telaPaciente.getByPlaceholder('Digite sua mensagem...').fill('Olá, gostaria de tirar uma dúvida.');
+  await telaPaciente.getByPlaceholder('Mensagem...').fill('Olá, gostaria de tirar uma dúvida.');
   await telaPaciente.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(telaPaciente.getByRole('log')).toContainText('gostaria de tirar uma dúvida');
 
   await telaDentista.getByRole('button', { name: new RegExp(nomePaciente) }).click();
   await expect(telaDentista.getByRole('log')).toContainText('gostaria de tirar uma dúvida');
   await telaDentista.getByRole('button', { name: 'Aceitar conversa' }).click();
-  await telaDentista.getByPlaceholder('Digite sua mensagem...').fill('Claro, pode perguntar!');
+  await telaDentista.getByPlaceholder('Mensagem...').fill('Claro, pode perguntar!');
   await telaDentista.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(telaPaciente.getByRole('log')).toContainText('Claro, pode perguntar!');
 });

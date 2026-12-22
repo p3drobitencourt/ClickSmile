@@ -34,7 +34,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         String uri = request.getRequestURI();
         // Login e cadastro são o alvo de força bruta; renovar a sessão acontece a cada página aberta.
-        boolean credencial = uri.equals("/api/auth/login") || uri.equals("/api/auth/register") || uri.equals("/api/usuarios/me/senha");
+        boolean credencial = uri.equals("/api/auth/login") || uri.equals("/api/auth/register") || uri.equals("/api/usuarios/me/senha")
+                || uri.equals("/api/auth/esqueci-senha") || uri.equals("/api/auth/redefinir-senha");
         if (credencial || uri.startsWith("/api/auth/") || uri.startsWith("/api/internal/")) {
             String ip = request.getHeader("X-Forwarded-For");
             if (ip == null || ip.isEmpty()) {

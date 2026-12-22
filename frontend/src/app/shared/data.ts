@@ -29,3 +29,20 @@ export function rotulo(codigo?: string | null): string {
 export function situacaoConsulta(status: string | undefined, inicioAt: string): string {
   return status === 'CONFIRMADO' && new Date(inicioAt).getTime() <= Date.now() ? 'Realizada' : rotulo(status);
 }
+
+/** Hoje, Ontem ou a data, para separar mensagens por dia. */
+export function diaRelativo(iso: string, agora = new Date()): string {
+  const dia = dataLocal(new Date(iso));
+  const ontem = new Date(agora);
+  ontem.setDate(ontem.getDate() - 1);
+  if (dia === dataLocal(agora)) return 'Hoje';
+  if (dia === dataLocal(ontem)) return 'Ontem';
+  return new Date(iso).toLocaleDateString('pt-BR');
+}
+
+/** Hora quando é de hoje; senão, o dia. */
+export function quandoCurto(iso?: string | null): string {
+  if (!iso) return '';
+  const dia = diaRelativo(iso);
+  return dia === 'Hoje' ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : dia;
+}

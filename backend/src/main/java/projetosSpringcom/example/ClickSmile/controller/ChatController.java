@@ -1,5 +1,6 @@
 package projetosSpringcom.example.ClickSmile.controller;
 
+import projetosSpringcom.example.ClickSmile.dto.MensagemDTO;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -59,6 +60,23 @@ public class ChatController {
             enviar(response.dentistaId(), "/queue/solicitacoes", response);
         }
         return response;
+    }
+
+    /** Envio com resposta: a tela sabe se a mensagem foi gravada, mesmo com o tempo real fora do ar. */
+    @PostMapping("/api/chat/sessao/{roomId}/mensagens")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ChatMessageDTO enviarMensagem(@PathVariable UUID roomId, @Valid @RequestBody MensagemDTO corpo) {
+        ChatMessageDTO mensagem = chatService.processAndSaveMessage(
+                new ChatMessageRequestDTO(roomId.toString(), corpo.message()), Ator.atual().id());
+        entregar(mensagem);
+        return mensagem;
+    }
+
+    @PostMapping("/api/chat/sessao/{roomId}/lida")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void marcarLida(@PathVariable UUID roomId) {
+        chatService.marcarLida(roomId, Ator.atual().id())
+                .ifPresent(leitura -> enviar(leitura.remetenteId(), "/queue/leituras", leitura));
     }
 
     @GetMapping("/api/chat/sessoes")

@@ -2,10 +2,9 @@ import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { finalize } from 'rxjs/operators';
-import { ChatService, SessaoChatDetalhe } from '../../services/chat.service';
+import { ChatService, SessaoChatDetalhe, resumoDaMensagem } from '../../services/chat.service';
 import { ConversaComponent } from '../../shared/components/conversa.component';
-import { rotulo } from '../../shared/data';
+import { quandoCurto, rotulo } from '../../shared/data';
 
 @Component({
   selector: 'app-chat-paciente',
@@ -23,7 +22,11 @@ import { rotulo } from '../../shared/data';
             <span class="w-10 h-10 shrink-0 rounded-full bg-sky-700 text-white flex items-center justify-center font-bold">{{ (s.dentistaNome || 'D').charAt(0) }}</span>
             <span class="min-w-0">
               <span class="block text-sm font-semibold text-cs-text truncate">Dr(a). {{ s.dentistaNome }}</span>
-              <span class="block text-xs text-cs-muted">{{ status(s) }}</span>
+              <span class="block text-xs truncate" [ngClass]="s.naoLidas ? 'text-cs-text font-semibold' : 'text-cs-muted'">{{ s.status === 'ACTIVE' && s.ultimaMensagem ? resumo(s.ultimaMensagem) : status(s) }}</span>
+            </span>
+            <span class="ml-auto shrink-0 text-right text-xs text-cs-muted">
+              <span class="block">{{ quando(s.ultimaMensagemEm) }}</span>
+              <span *ngIf="s.naoLidas" class="inline-flex justify-center min-w-5 px-1.5 mt-1 rounded-full bg-sky-700 text-white font-bold">{{ s.naoLidas }}</span>
             </span>
           </button>
           <div *ngIf="!carregando && sessoes.length === 0" class="p-6 text-center">
@@ -57,35 +60,28 @@ export class ChatPacienteComponent implements OnInit {
   selecionada: SessaoChatDetalhe | null = null;
   carregando = true;
 
+  readonly resumo = resumoDaMensagem;
+  readonly quando = quandoCurto;
+
   private chat = inject(ChatService);
   private route = inject(ActivatedRoute);
   private destroyRef = inject(DestroyRef);
 
   ngOnInit(): void {
-    this.chat.conectar();
-    this.chat.status$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((mudou) => {
-      this.sessoes = this.sessoes.map((s) => (s.id === mudou.id ? { ...s, status: mudou.status } : s));
-      this.selecionada = this.sessoes.find((s) => s.id === this.selecionada?.id) ?? null;
-      if (!this.sessoes.some((s) => s.id === mudou.id)) {
-        this.carregar();
-      }
+    let abrir = this.route.snapshot.queryParamMap.get('sala');
+    this.chat.sessoes$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((sessoes) => {
+      if (!sessoes) return;
+      this.carregando = false;
+      this.sessoes = [...sessoes].sort((a, b) => (b.ultimaMensagemEm ?? '').localeCompare(a.ultimaMensagemEm ?? ''));
+      const id = abrir ?? this.selecionada?.id;
+      this.selecionada = sessoes.find((s) => s.id === id) ?? null;
+      // A lista guardada pode ser de antes da conversa recém-criada; espera a próxima.
+      if (this.selecionada) abrir = null;
     });
-    this.chat.conectado$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.carregar(this.selecionada?.id));
-    this.carregar(this.route.snapshot.queryParamMap.get('sala'));
+    this.chat.atualizarSessoes();
   }
 
   status(s: SessaoChatDetalhe): string {
     return s.status === 'ACTIVE' ? 'Conversa ativa' : rotulo(s.status);
-  }
-
-  private carregar(sala?: string | null): void {
-    this.chat.getSessoesAtivas().pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.carregando = false))).subscribe({
-      next: (sessoes) => {
-        this.sessoes = sessoes;
-        const id = sala ?? this.selecionada?.id;
-        this.selecionada = sessoes.find((s) => s.id === id) ?? null;
-      },
-      error: () => undefined,
-    });
   }
 }

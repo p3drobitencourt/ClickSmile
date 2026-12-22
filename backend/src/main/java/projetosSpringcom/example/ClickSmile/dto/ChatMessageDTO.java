@@ -10,5 +10,6 @@ public record ChatMessageDTO(
         String senderName,
         UUID recipientId,
         String message,
-        OffsetDateTime sentAt
+        OffsetDateTime sentAt,
+        OffsetDateTime lidaEm
 ) {}
