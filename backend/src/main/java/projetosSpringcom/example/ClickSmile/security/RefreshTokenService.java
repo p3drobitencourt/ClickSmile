@@ -88,6 +88,12 @@ public class RefreshTokenService {
         return Optional.empty();
     }
 
+    /** Emitido há mais de um dia. A emissão é deduzida da validade. */
+    public boolean precisaTrocar(RefreshToken token) {
+        Instant emissao = token.getExpiresAt().minus(parseDuration(refreshTtl, Duration.ofDays(30)));
+        return emissao.isBefore(Instant.now().minus(Duration.ofDays(1)));
+    }
+
     public void revokeAllForUser(Usuario usuario) {
         List<RefreshToken> tokens = repository.findByUsuarioIdAndRevokedAtIsNull(usuario.getId());
         tokens.forEach(t -> { t.setRevokedAt(Instant.now()); });

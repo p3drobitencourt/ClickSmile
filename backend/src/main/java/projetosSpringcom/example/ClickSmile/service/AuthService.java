@@ -113,10 +113,12 @@ public class AuthService {
                 throw new IllegalArgumentException("Sessão encerrada");
             }
 
-            // Atomically revoke old token and create new one
-            refreshTokenService.revokeToken(tokenEntity);
+            // Trocar o token a cada página deslogava quem recarregava antes de a resposta chegar:
+            // o navegador ainda tinha o antigo, já revogado. Por isso a troca é no máximo diária.
             String access = jwtService.createAccessToken(usuario);
-            refreshTokenService.createRefreshToken(usuario, response);
+            if (refreshTokenService.precisaTrocar(tokenEntity)) {
+                refreshTokenService.createRefreshToken(usuario, response);
+            }
             
             return new LoginResponse(access, usuario.getEmail(), usuario.getPerfil());
         } finally {
