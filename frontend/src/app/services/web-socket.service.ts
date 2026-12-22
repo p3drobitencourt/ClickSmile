@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { RxStomp, RxStompConfig } from '@stomp/rx-stomp';
+import { RxStomp } from '@stomp/rx-stomp';
 import { RuntimeConfigService } from './runtime-config.service';
 import SockJS from 'sockjs-client';
 
@@ -11,21 +11,18 @@ export class WebSocketService extends RxStomp {
     super();
   }
 
-  public initConnection(token: string) {
-    const rxStompConfig: RxStompConfig = {
-      webSocketFactory: () => new SockJS(this.runtime.api('/ws-clicksmile')),
-      connectHeaders: {
-        Authorization: `Bearer ${token}`
+  /** O token é pedido a cada (re)conexão, pois o de 15 minutos atrás já não vale. */
+  public initConnection(getToken: () => Promise<string | null>) {
+    this.configure({
+      webSocketFactory: () => new SockJS(this.runtime.ws('/ws-clicksmile')),
+      beforeConnect: async (client) => {
+        const token = await getToken();
+        client.stompClient.connectHeaders = token ? { Authorization: `Bearer ${token}` } : {};
       },
-      heartbeatIncoming: 4000,
-      heartbeatOutgoing: 4000,
-      reconnectDelay: 1000,
-      debug: (msg: string): void => {
-        console.log(new Date(), '[RxStomp]', msg);
-      }
-    };
-
-    this.configure(rxStompConfig);
+      heartbeatIncoming: 10000,
+      heartbeatOutgoing: 10000,
+      reconnectDelay: 5000,
+    });
     this.activate();
   }
 }

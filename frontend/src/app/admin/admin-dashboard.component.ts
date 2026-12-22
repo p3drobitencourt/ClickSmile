@@ -1,8 +1,10 @@
-import { Component, OnInit, inject, DestroyRef } from '@angular/core';
+import { Component, OnInit, inject, DestroyRef, HostListener } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { AdminService, AdminMetrics, AdminUsuario } from './admin.service';
+import { AdminService, AdminMetrics, AdminUsuario, NovoMembro } from './admin.service';
+import { AuthService } from '../auth/auth.service';
+import { dataLocal, rotulo } from '../shared/data';
 import { ToastService } from '../shared/toast.service';
 
 @Component({
@@ -21,15 +23,20 @@ export class AdminDashboardComponent implements OnInit {
   startDate: string = '';
   endDate: string = '';
 
+  novo: NovoMembro | null = null;
+  criando = false;
+  readonly meuId = inject(AuthService).getSubject();
+  readonly rotulo = rotulo;
+
   private service = inject(AdminService);
   private toast = inject(ToastService);
   private destroyRef = inject(DestroyRef);
 
   ngOnInit(): void {
     const d = new Date();
-    this.endDate = d.toISOString().split('T')[0];
+    this.endDate = dataLocal(d);
     d.setDate(d.getDate() - 30);
-    this.startDate = d.toISOString().split('T')[0];
+    this.startDate = dataLocal(d);
     this.loadData();
   }
 
@@ -44,7 +51,6 @@ export class AdminDashboardComponent implements OnInit {
         this.loading = false;
       },
       error: () => {
-        this.toast.show('Erro ao carregar usuários', 'error');
         this.loading = false;
       }
     });
@@ -52,8 +58,8 @@ export class AdminDashboardComponent implements OnInit {
 
   loadMetrics() {
     this.loadingMetrics = true;
-    const startIso = this.startDate ? new Date(this.startDate).toISOString() : undefined;
-    const endIso = this.endDate ? new Date(this.endDate).toISOString() : undefined;
+    const startIso = this.startDate ? new Date(`${this.startDate}T00:00:00`).toISOString() : undefined;
+    const endIso = this.endDate ? new Date(`${this.endDate}T23:59:59`).toISOString() : undefined;
 
     this.service.getMetricas(startIso, endIso).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (data) => { 
@@ -61,20 +67,50 @@ export class AdminDashboardComponent implements OnInit {
         this.loadingMetrics = false;
       },
       error: () => {
-        this.toast.show('Erro ao carregar métricas', 'error');
         this.loadingMetrics = false;
       }
     });
   }
 
   toggleBlock(u: AdminUsuario) {
+    if (u.status === 'ACTIVE' && !confirm(`Bloquear o acesso de ${u.nome}?`)) return;
     const newStatus = u.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE';
     this.service.toggleUserStatus(u.id, newStatus).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         u.status = newStatus;
-        this.toast.show(`Usuário ${newStatus === 'BLOCKED' ? 'bloqueado' : 'desbloqueado'} com sucesso!`, 'success');
+        this.toast.show(newStatus === 'BLOCKED' ? `${u.nome} não consegue mais entrar.` : `${u.nome} pode entrar de novo.`, 'Acesso atualizado', 'success');
       },
-      error: () => this.toast.show('Erro ao alterar status do usuário', 'error')
+      error: () => undefined, // o interceptor já avisou
+    });
+  }
+
+  abrirNovoMembro() {
+    this.novo = { nome: '', email: '', senha: '', perfil: 'RECEPCAO', cro: '', especialidade: '' };
+  }
+
+  @HostListener('document:keydown.escape')
+  fecharNovoMembro() {
+    if (!this.criando) {
+      this.novo = null;
+    }
+  }
+
+  criarMembro(valido: boolean | null) {
+    if (!this.novo || this.criando) return;
+    if (!valido) {
+      this.toast.show('Preencha todos os campos corretamente.', 'Revise os dados', 'warning');
+      return;
+    }
+    this.criando = true;
+    this.service.criarMembro(this.novo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (u) => {
+        this.criando = false;
+        this.novo = null;
+        this.usuarios = [...this.usuarios, u];
+        this.loadMetrics();
+        this.toast.show(`${u.nome} já pode entrar com o e-mail e a senha informados.`, 'Acesso criado', 'success');
+      },
+      error: () => (this.criando = false),
     });
   }
 }

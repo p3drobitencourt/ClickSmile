@@ -2,32 +2,28 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { RegisterComponent } from './register.component';
 import { ReactiveFormsModule } from '@angular/forms';
 import { AuthService } from './auth.service';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { expect, vi } from 'vitest';
 
 describe('RegisterComponent', () => {
   let component: RegisterComponent;
   let fixture: ComponentFixture<RegisterComponent>;
   let authServiceSpy: any;
-  let routerSpy: any;
 
   beforeEach(async () => {
     authServiceSpy = {
       getClinicas: vi.fn().mockResolvedValue([{ id: '123', nomeFantasia: 'Clinica Teste', cnpj: '11111111111111' }]),
       register: vi.fn().mockResolvedValue(undefined)
     };
-    routerSpy = {
-      navigateByUrl: vi.fn()
-    };
-
     await TestBed.configureTestingModule({
       imports: [ReactiveFormsModule, RegisterComponent],
       providers: [
         { provide: AuthService, useValue: authServiceSpy },
-        { provide: Router, useValue: routerSpy }
+        provideRouter([])
       ]
     }).compileComponents();
 
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture = TestBed.createComponent(RegisterComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
@@ -158,7 +154,7 @@ describe('RegisterComponent', () => {
 
   it('J) status 409 + detail "Já existe um dentista com este CRO." => exibe exatamente essa mensagem', async () => {
     authServiceSpy.register.mockRejectedValue({ status: 409, error: { detail: 'Já existe um dentista com este CRO.' } });
-    component.form.patchValue({ perfil: 'DENTISTA', nome: 'A', email: 'a@a.com', senha: '123', cro: 'CRO-123', especialidade: 'Ortodontia', nomeClinica: 'B', cnpj: '11111111111111' });
+    component.form.patchValue({ perfil: 'DENTISTA', nome: 'Ana', email: 'a@a.com', senha: '123456', cro: 'CRO-123', especialidade: 'Ortodontia', nomeClinica: 'B', cnpj: '11111111111111' });
     
     await component.submit();
 
@@ -167,7 +163,7 @@ describe('RegisterComponent', () => {
 
   it('K) status 409 + detail "Já existe uma clínica com este CNPJ." => exibe exatamente essa mensagem', async () => {
     authServiceSpy.register.mockRejectedValue({ status: 409, error: { detail: 'Já existe uma clínica com este CNPJ.' } });
-    component.form.patchValue({ perfil: 'DENTISTA', nome: 'A', email: 'a@a.com', senha: '123', cro: 'CRO-123', especialidade: 'Ortodontia', nomeClinica: 'B', cnpj: '11111111111111' });
+    component.form.patchValue({ perfil: 'DENTISTA', nome: 'Ana', email: 'a@a.com', senha: '123456', cro: 'CRO-123', especialidade: 'Ortodontia', nomeClinica: 'B', cnpj: '11111111111111' });
     
     await component.submit();
 
@@ -176,7 +172,7 @@ describe('RegisterComponent', () => {
 
   it('L) status 409 + detail "Já existe um usuário com este e-mail." => exibe exatamente essa mensagem', async () => {
     authServiceSpy.register.mockRejectedValue({ status: 409, error: { detail: 'Já existe um usuário com este e-mail.' } });
-    component.form.patchValue({ perfil: 'DENTISTA', nome: 'A', email: 'a@a.com', senha: '123', cro: 'CRO-123', especialidade: 'Ortodontia', nomeClinica: 'B', cnpj: '11111111111111' });
+    component.form.patchValue({ perfil: 'DENTISTA', nome: 'Ana', email: 'a@a.com', senha: '123456', cro: 'CRO-123', especialidade: 'Ortodontia', nomeClinica: 'B', cnpj: '11111111111111' });
     
     await component.submit();
 

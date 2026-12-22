@@ -14,8 +14,9 @@ export interface AgendamentoDTO {
 export interface Paciente {
   id: string;
   nome: string;
-  email: string;
+  email?: string;
   telefone?: string;
+  cpf?: string;
 }
 
 export interface AgendaDiaDentista {

@@ -1,9 +1,9 @@
+@import "primeicons/primeicons.css";
+@import "leaflet/dist/leaflet.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700;800&display=swap');
-@import "primeicons/primeicons.css";
 
 :root {
 	color-scheme: light;
@@ -21,6 +21,10 @@
 	--cs-danger: #ef4444;
 	--cs-info: #3b82f6;
 	
+	--cs-panel: #ffffff; /* sempre opaco: modais e painéis sobrepostos */
+	--cs-sidebar: #ffffff;
+	--cs-topbar: 0px;
+
 	--cs-radius-xl: 28px;
 	--cs-radius-lg: 20px;
 	--cs-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
@@ -39,6 +43,8 @@
 	--cs-primary-hover: #38bdf8;
 	--cs-primary-active: #7dd3fc;
 	
+	--cs-panel: #172033;
+	--cs-sidebar: rgba(15, 23, 42, 0.65);
 	--cs-shadow: 0 24px 70px rgba(2, 6, 23, 0.45);
 }
 
@@ -71,8 +77,9 @@ select {
 	border: none !important;
 	border-radius: 0.75rem !important; /* rounded-xl */
 	box-shadow: 0 6px 18px rgba(2,6,23,0.08) !important; /* shadow-sm-ish */
-	background-color: rgba(139, 92, 246, 0.06) !important; /* subtle accent, will be overridden by theme */
-	padding: 6px 8px !important;
+	background-color: var(--cs-primary-hover) !important;
+	color: #fff;
+	padding: 3px 6px !important;
 }
 
 /* Remove default fullcalendar borders */
@@ -86,4 +93,32 @@ select {
 	gap:12px;
 	align-items:center;
 	color:var(--cs-text-muted);
-}@import 'leaflet/dist/leaflet.css'; 
+}
+[data-theme="dark"] .fc .fc-timegrid-event {
+	background-color: #0369a1 !important;
+}
+
+button:not(:disabled),
+[role="button"] {
+	cursor: pointer;
+}
+
+:focus-visible {
+	outline: 2px solid var(--cs-primary);
+	outline-offset: 2px;
+}
+
+@media (max-width: 1023px) {
+	:root {
+		--cs-topbar: 60px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}

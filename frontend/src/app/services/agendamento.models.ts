@@ -19,6 +19,8 @@ export interface AgendamentoResumo {
   fimAt?: string;
   status?: string;
   observacoes?: string;
+  /** Ausente quando o paciente foi cadastrado no balcão e não tem acesso ao sistema. */
+  pacienteUsuarioId?: string;
 }
 
 export interface AgendaProfissionalOption {

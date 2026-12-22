@@ -1,9 +1,10 @@
 import { Injectable, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { BehaviorSubject, Observable, Subscription, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, Subscription, merge } from 'rxjs';
+import { filter, map, scan, startWith, switchMap } from 'rxjs/operators';
+import { IMessage } from '@stomp/rx-stomp';
 import { RuntimeConfigService } from './runtime-config.service';
 import { WebSocketService } from './web-socket.service';
-import { IMessage } from '@stomp/rx-stomp';
 import { AuthService } from '../auth/auth.service';
 
 export interface ChatMessageView {
@@ -34,238 +35,131 @@ export interface SessaoChatResponseDTO {
   status: SessaoChatStatus;
 }
 
+export interface SessaoChatDetalhe extends SessaoChatResponseDTO {
+  clienteNome: string;
+  dentistaNome: string;
+}
+
+/** Uma única conexão por usuário, compartilhada pelas telas de chat e de agenda. */
 @Injectable({ providedIn: 'root' })
 export class ChatService implements OnDestroy {
-  private connectedRoom: string | null = null;
-  private messages$ = new BehaviorSubject<ChatMessageView[]>([]);
-  public sessionStatus$ = new BehaviorSubject<SessaoChatStatus | null>(null);
-  public solicitacoes$ = new BehaviorSubject<SessaoChatResponseDTO[]>([]);
-  public agendamentos$ = new BehaviorSubject<any[]>([]);
+  readonly solicitacoes$ = new BehaviorSubject<SessaoChatResponseDTO[]>([]);
+  readonly status$ = new Subject<SessaoChatResponseDTO>();
+  /** Alguém marcou, remarcou ou cancelou uma consulta deste usuário. */
+  readonly agendaAlterada$ = new Subject<void>();
+  readonly mensagem$ = new Subject<ChatMessageView>();
+  /** Conexão aberta, na entrada ou após uma queda: o que chegou antes dela precisa ser buscado de novo. */
+  readonly conectado$ = new Subject<void>();
 
-  private rxSubscriptions: Subscription[] = [];
-  private tokenInitialized = false;
+  private usuarioConectado: string | null = null;
+  private subscriptions?: Subscription;
 
   constructor(
     private runtime: RuntimeConfigService,
     private http: HttpClient,
     private rxStomp: WebSocketService,
     private auth: AuthService
-  ) {
-    this.ensureConnection();
-  }
+  ) {}
 
-  private ensureConnection() {
-    if (!this.tokenInitialized) {
-      const token = this.auth.getAccessToken();
-      if (token) {
-        this.rxStomp.initConnection(token);
-        this.tokenInitialized = true;
-      }
+  conectar(): void {
+    const usuario = this.auth.getSubject();
+    if (!usuario || usuario === this.usuarioConectado) {
+      return;
     }
+    this.desconectar();
+    this.usuarioConectado = usuario;
+
+    this.subscriptions = new Subscription();
+    this.subscriptions.add(this.fila<ChatMessageView>('mensagens').subscribe((m) => this.mensagem$.next(this.parseMessage(m))));
+    this.subscriptions.add(this.fila<SessaoChatResponseDTO>('status').subscribe((s) => this.status$.next(s)));
+    this.subscriptions.add(this.fila<SessaoChatResponseDTO>('solicitacoes').subscribe((s) =>
+      this.solicitacoes$.next([...this.solicitacoes$.value.filter((x) => x.id !== s.id), s])));
+    this.subscriptions.add(this.fila<unknown>('agendamentos').subscribe(() => this.agendaAlterada$.next()));
+    this.subscriptions.add(this.rxStomp.connected$.subscribe(() => {
+      this.conectado$.next();
+      this.agendaAlterada$.next();
+    }));
+    this.rxStomp.initConnection(() => this.auth.getValidToken());
   }
 
-  connect(roomId: string, currentUserId: string, senderName: string): Observable<ChatMessageView[]> {
-    this.ensureConnection();
-
-    if (this.connectedRoom !== roomId) {
-      this.connectedRoom = roomId;
-      this.messages$.next([]);
-      this.clearRoomSubscriptions();
-
-      // Load history
-      this.http.get<ChatMessageView[]>(this.runtime.api(`/api/mensagens/historico/${roomId}`))
-        .subscribe((history) => {
-          const formattedHistory = history.map(msg => this.parseMessage(msg, currentUserId));
-          this.messages$.next(formattedHistory);
-          this.listenToUserMessages(currentUserId);
-          this.listenToSessionStatus(roomId);
-        });
-    }
-
-    return this.messages$.asObservable();
+  desconectar(): void {
+    this.subscriptions?.unsubscribe();
+    this.subscriptions = undefined;
+    this.usuarioConectado = null;
+    this.solicitacoes$.next([]);
+    void this.rxStomp.deactivate();
   }
 
-  private listenToUserMessages(currentUserId: string) {
-    // Only subscribe once to /user/queue/mensagens
-    // This serves both client and dentist as long as they are the intended recipient
-    const sub = this.rxStomp.watch('/user/queue/mensagens').subscribe((message: IMessage) => {
-      let payload = JSON.parse(message.body) as ChatMessageView;
-      payload = this.parseMessage(payload, currentUserId);
-
-      // Only add if it belongs to the current room in context for client
-      if (this.connectedRoom && payload.roomId === this.connectedRoom) {
-        const currentMessages = this.messages$.value;
-        if (!currentMessages.some(m => m.id === payload.id)) {
-          this.messages$.next([...currentMessages, payload]);
-        }
-      }
-    });
-    this.rxSubscriptions.push(sub);
+  /** Histórico da conversa seguido das mensagens novas, sem repetição. */
+  mensagensDaSala(roomId: string): Observable<ChatMessageView[]> {
+    this.conectar();
+    const historico$ = this.conectado$.pipe(startWith(undefined), switchMap(() => this.getHistorico(roomId)));
+    const novas$ = this.mensagem$.pipe(filter((m) => m.roomId === roomId), map((m) => [m]));
+    return merge(novas$, historico$).pipe(
+      scan((atuais, recebidas) => {
+        const porId = new Map([...atuais, ...recebidas].map((m) => [m.id, m]));
+        return [...porId.values()].sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime());
+      }, [] as ChatMessageView[])
+    );
   }
 
-  private listenToSessionStatus(roomId: string) {
-    const sub = this.rxStomp.watch('/user/queue/status').subscribe((message: IMessage) => {
-      const payload = JSON.parse(message.body) as SessaoChatResponseDTO;
-      if (payload.id === roomId) {
-        this.sessionStatus$.next(payload.status);
-      }
-    });
-    this.rxSubscriptions.push(sub);
+  getHistorico(roomId: string): Observable<ChatMessageView[]> {
+    return this.http.get<ChatMessageView[]>(this.runtime.api(`/api/mensagens/historico/${roomId}`))
+      .pipe(map((lista) => lista.map((m) => this.parseMessage(m))));
   }
 
-  private parseMessage(msg: ChatMessageView, currentUserId: string): ChatMessageView {
-    const parsed = { ...msg, mine: msg.senderId === currentUserId, isInvite: false, isSystem: false, inviteDataHora: undefined };
-    if (parsed.message.startsWith('[INVITE]')) {
+  getSessoesAtivas(): Observable<SessaoChatDetalhe[]> {
+    return this.http.get<SessaoChatDetalhe[]>(this.runtime.api('/api/chat/sessoes'));
+  }
+
+  solicitarChat(clienteId: string, dentistaId: string): Observable<SessaoChatResponseDTO> {
+    return this.http.post<SessaoChatResponseDTO>(this.runtime.api('/api/chat/iniciar'), { clienteId, dentistaId });
+  }
+
+  aceitarChat(roomId: string): Observable<SessaoChatResponseDTO> {
+    return this.http.post<SessaoChatResponseDTO>(this.runtime.api(`/api/chat/sessao/${roomId}/aceitar`), {});
+  }
+
+  aceitarConviteAgendamento(roomId: string, dataHora: string): Observable<void> {
+    return this.http.post<void>(this.runtime.api(`/api/chat/sessao/${roomId}/agendar`), { dataHora });
+  }
+
+  /** A mensagem aparece na tela quando o servidor confirma, pela própria fila do remetente. */
+  send(roomId: string, message: string): void {
+    this.conectar();
+    this.rxStomp.publish({ destination: '/app/chat.send', body: JSON.stringify({ roomId, message }) });
+  }
+
+  enviarConvite(roomId: string, dataHora: string): void {
+    this.conectar();
+    this.rxStomp.publish({ destination: '/app/chat.invite', body: JSON.stringify({ roomId, dataHora }) });
+  }
+
+  escutarSolicitacoes(_dentistaId?: string): void {
+    this.conectar();
+  }
+
+  private fila<T>(nome: string): Observable<T> {
+    return this.rxStomp.watch(`/user/queue/${nome}`).pipe(map((m: IMessage) => JSON.parse(m.body) as T));
+  }
+
+  private parseMessage(msg: ChatMessageView): ChatMessageView {
+    const parsed: ChatMessageView = { ...msg, mine: msg.senderId === this.auth.getSubject(), isInvite: false, isSystem: false };
+    if (msg.message.startsWith('[INVITE]')) {
       parsed.isInvite = true;
       try {
-        const data = JSON.parse(parsed.message.replace('[INVITE]', ''));
-        parsed.inviteDataHora = data.dataHora;
-      } catch(e) {}
-    } else if (parsed.message.startsWith('[SYSTEM]')) {
+        parsed.inviteDataHora = JSON.parse(msg.message.slice('[INVITE]'.length)).dataHora;
+      } catch {
+        parsed.isInvite = false;
+      }
+    } else if (msg.message.startsWith('[SYSTEM]')) {
       parsed.isSystem = true;
-      parsed.message = parsed.message.replace('[SYSTEM]', '').trim();
+      parsed.message = msg.message.slice('[SYSTEM]'.length).trim();
     }
     return parsed;
   }
 
-  private clearRoomSubscriptions() {
-    this.rxSubscriptions.forEach(sub => sub.unsubscribe());
-    this.rxSubscriptions = [];
-  }
-
-  solicitarChat(clienteId: string, dentistaId: string): Observable<SessaoChatResponseDTO> {
-    const url = this.runtime.api('/api/chat/iniciar');
-    return this.http.post<SessaoChatResponseDTO>(url, { clienteId, dentistaId });
-  }
-
-  aceitarChat(roomId: string): Observable<SessaoChatResponseDTO> {
-    const url = this.runtime.api(`/api/chat/sessao/${roomId}/aceitar`);
-    return this.http.post<SessaoChatResponseDTO>(url, {});
-  }
-
-  getHistorico(roomId: string): Observable<ChatMessageView[]> {
-    return this.http.get<ChatMessageView[]>(this.runtime.api(`/api/mensagens/historico/${roomId}`));
-  }
-
-  getSessoesAtivas(): Observable<any[]> {
-    return this.http.get<any[]>(this.runtime.api(`/api/chat/sessoes`));
-  }
-
-  parseMessageForComponent(msg: any, currentUserId: string): ChatMessageView {
-    return this.parseMessage(msg, currentUserId);
-  }
-
-  getRxStomp() {
-    return this.rxStomp;
-  }
-
-  aceitarConviteAgendamento(roomId: string, dataHora: string): Observable<any> {
-    const url = this.runtime.api(`/api/chat/sessao/${roomId}/agendar`);
-    return this.http.post(url, { dataHora });
-  }
-
-  enviarConviteDev(roomId: string, dentistaId: string, dentistaNome: string, clienteId: string, dataHora: string): void {
-    this.ensureConnection();
-    this.rxStomp.publish({
-      destination: '/app/chat.invite',
-      body: JSON.stringify({
-        roomId,
-        dentistaId,
-        dentistaNome,
-        clienteId,
-        dataHora
-      }),
-    });
-  }
-
-  escutarSolicitacoes(dentistaId: string): void {
-    this.ensureConnection();
-    const sub = this.rxStomp.watch('/user/queue/solicitacoes').subscribe((message: IMessage) => {
-      const payload = JSON.parse(message.body) as SessaoChatResponseDTO;
-      this.solicitacoes$.next([...this.solicitacoes$.value, payload]);
-    });
-    this.rxSubscriptions.push(sub);
-  }
-
-  escutarAgendamentos(dentistaId: string): void {
-    this.ensureConnection();
-    const sub = this.rxStomp.watch('/user/queue/agendamentos').subscribe((message: IMessage) => {
-      try {
-        const payload = JSON.parse(message.body);
-        if (payload.dentistaId === dentistaId) {
-          this.agendamentos$.next([...this.agendamentos$.value, payload]);
-        }
-      } catch (e) {
-        console.error('Failed to parse agendamento payload', e);
-      }
-    });
-    this.rxSubscriptions.push(sub);
-  }
-
-  public dentistaChats$ = new BehaviorSubject<{roomId: string, clienteNome: string, messages: ChatMessageView[]} | null>(null);
-  private roomSubscriptions: Record<string, any> = {};
-
-  connectDentista(dentistaId: string): Observable<any> {
-    this.ensureConnection();
-    this.escutarSolicitacoes(dentistaId);
-    
-    // Also listen to messages globally for the dentist
-    const sub = this.rxStomp.watch('/user/queue/mensagens').subscribe((message: IMessage) => {
-      let payload = JSON.parse(message.body) as ChatMessageView;
-      payload = this.parseMessage(payload, dentistaId);
-      
-      this.http.get<ChatMessageView[]>(this.runtime.api(`/api/mensagens/historico/${payload.roomId}`)).subscribe(h => {
-        const hF = h.map(msg => this.parseMessage(msg, dentistaId));
-        this.dentistaChats$.next({ roomId: payload.roomId, clienteNome: 'Cliente', messages: hF });
-      });
-    });
-    this.rxSubscriptions.push(sub);
-
-    this.solicitacoes$.subscribe(solicitacoes => {
-      solicitacoes.forEach(req => {
-        if (!this.roomSubscriptions[req.id]) {
-          // Fetch history
-          this.http.get<ChatMessageView[]>(this.runtime.api(`/api/mensagens/historico/${req.id}`))
-            .subscribe((history) => {
-              const formattedHistory = history.map(msg => this.parseMessage(msg, dentistaId));
-              this.dentistaChats$.next({ roomId: req.id, clienteNome: 'Cliente', messages: formattedHistory });
-              this.roomSubscriptions[req.id] = true;
-            });
-        }
-      });
-    });
-
-    return this.dentistaChats$.asObservable();
-  }
-
-  send(roomId: string, senderId: string, senderName: string, recipientId: string, message: string) {
-    const payload: ChatMessageView = {
-      id: crypto.randomUUID(),
-      roomId,
-      senderId,
-      senderName,
-      recipientId,
-      message,
-      sentAt: new Date().toISOString(),
-      mine: true,
-    };
-
-    if (this.sessionStatus$.value !== SessaoChatStatus.ACTIVE && senderName !== 'Dentista') {
-      console.warn('Cannot send message: Chat session is not active.');
-      // O dentista pode enviar mensagens em resposta sem o check de status local
-    }
-
-    this.messages$.next([...this.messages$.value, payload]);
-    
-    this.ensureConnection();
-    this.rxStomp.publish({
-      destination: '/app/chat.send',
-      body: JSON.stringify(payload),
-    });
-  }
-
   ngOnDestroy(): void {
-    this.clearRoomSubscriptions();
-    this.rxStomp.deactivate();
+    this.desconectar();
   }
 }

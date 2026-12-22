@@ -3,6 +3,7 @@ import { Component, ChangeDetectorRef } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from './auth.service';
+import { mensagemDeErro } from '../shared/http-error.interceptor';
 import { LogoComponent } from '../shared/logo.component';
 
 @Component({
@@ -51,13 +52,9 @@ export class LoginComponent {
         await this.router.navigateByUrl('/');
       }
     } catch (err: unknown) {
-      const e = err as { error?: { detail?: string; message?: string }, message?: string };
-      let msg = e?.error?.detail || e?.error?.message || e?.message || 'Falha no login. Verifique os dados.';
-      
-      const errResponse = err as any;
-      if (errResponse && errResponse.status === 401) {
-          msg = 'Credenciais inválidas. Verifique seu e-mail e senha.';
-      }
+      const msg = (err as { status?: number })?.status === 401
+        ? 'E-mail ou senha incorretos.'
+        : mensagemDeErro(err, (err as Error)?.message || 'Não foi possível entrar. Tente novamente.');
 
       // Se for um erro de Chunk (nova versão na Vercel), force o reload da página
       if (msg.includes('Failed to fetch dynamically imported module') || msg.includes('ChunkLoadError')) {

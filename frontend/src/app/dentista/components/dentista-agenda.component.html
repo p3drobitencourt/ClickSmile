@@ -1,52 +1,56 @@
-<div class="settings-grid">
-  <article class="surface-panel config-panel">
-    <h3>Preferências Globais</h3>
-    
-    <div class="input-group">
-      <label>Fuso Horário</label>
-      <div class="select-wrapper">
-        <select [(ngModel)]="payload.timezone">
-          <option value="America/Sao_Paulo">America/Sao_Paulo (BRT)</option>
-          <option value="America/Manaus">America/Manaus (AMT)</option>
-          <option value="America/Fortaleza">America/Fortaleza (BRT)</option>
+<article class="bg-cs-surface p-5 lg:p-6 rounded-xl shadow-sm border border-cs-border">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-cs-border pb-3">
+    <h2 class="text-lg font-bold text-cs-text m-0">Horários de atendimento</h2>
+    <button *ngIf="dias.length" type="button" (click)="copiarParaDiasUteis()" class="px-3 py-2 rounded-lg border border-cs-border text-cs-text text-sm">Copiar segunda para os dias úteis</button>
+  </div>
+
+  <p *ngIf="loading" class="text-cs-muted" role="status">Carregando horários...</p>
+  <p *ngIf="erro" role="alert" class="text-sm text-cs-text">
+    Não foi possível carregar seus horários. <button type="button" class="underline font-semibold" (click)="carregar()">Tentar novamente</button>
+  </p>
+
+  <form *ngIf="dias.length" (ngSubmit)="salvar()">
+    <p *ngIf="!configurada" class="p-3 mb-4 rounded-lg border border-cs-warning/40 bg-cs-warning/10 text-sm text-cs-text">
+      Sua agenda ainda não está aberta. Marque os dias em que você atende e salve para receber agendamentos.
+    </p>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
+      <label class="text-sm font-medium text-cs-text">Duração da consulta
+        <select name="duracao" [(ngModel)]="duracao" class="mt-1 w-full px-3 py-2 bg-cs-bg border border-cs-border text-cs-text rounded-lg">
+          <option *ngFor="let d of duracoes" [ngValue]="d">{{ d }} minutos</option>
         </select>
+      </label>
+      <label class="text-sm font-medium text-cs-text">Fuso horário
+        <select name="timezone" [(ngModel)]="timezone" class="mt-1 w-full px-3 py-2 bg-cs-bg border border-cs-border text-cs-text rounded-lg">
+          <option value="America/Sao_Paulo">Brasília</option>
+          <option value="America/Manaus">Manaus</option>
+          <option value="America/Fortaleza">Fortaleza</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="divide-y divide-cs-border">
+      <div *ngFor="let d of dias" class="py-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <label class="flex items-center gap-3 w-28 text-cs-text font-medium">
+          <input type="checkbox" [name]="d.dia" [(ngModel)]="d.ativo" class="w-5 h-5 accent-cs-primary">{{ d.nome }}
+        </label>
+        <span *ngIf="!d.ativo" class="text-sm text-cs-muted">Fechado</span>
+        <ng-container *ngIf="d.ativo">
+          <span class="flex items-center gap-2 text-sm text-cs-muted">
+            <input type="time" [name]="d.dia + '-inicio'" [(ngModel)]="d.inicio" [attr.aria-label]="d.nome + ': início'" class="px-2 py-1.5 bg-cs-bg border border-cs-border text-cs-text rounded-lg">
+            até
+            <input type="time" [name]="d.dia + '-fim'" [(ngModel)]="d.fim" [attr.aria-label]="d.nome + ': fim'" class="px-2 py-1.5 bg-cs-bg border border-cs-border text-cs-text rounded-lg">
+          </span>
+          <span class="flex items-center gap-2 text-sm text-cs-muted">
+            Pausa
+            <input type="time" [name]="d.dia + '-pausa'" [(ngModel)]="d.pausaInicio" [attr.aria-label]="d.nome + ': início da pausa'" class="px-2 py-1.5 bg-cs-bg border border-cs-border text-cs-text rounded-lg">
+            a
+            <input type="time" [name]="d.dia + '-pausafim'" [(ngModel)]="d.pausaFim" [attr.aria-label]="d.nome + ': fim da pausa'" class="px-2 py-1.5 bg-cs-bg border border-cs-border text-cs-text rounded-lg">
+          </span>
+        </ng-container>
       </div>
     </div>
 
-    <div class="input-group">
-      <label>Duração da Consulta (minutos)</label>
-      <input type="number" [(ngModel)]="payload.slotDurationMin" step="15" min="15" max="120" />
-    </div>
-  </article>
-
-  <article class="surface-panel schedule-panel">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
-      <h3 style="margin: 0;">Dias de Atendimento</h3>
-      <button class="btn-primary" (click)="save()" [disabled]="saving">
-        <span *ngIf="saving" class="spinner"></span>
-        {{ saving ? 'Salvando...' : 'Salvar Agenda' }}
-      </button>
-    </div>
-    
-    <div class="week-list">
-      <div *ngFor="let d of weekdays" class="day-row" [class.active]="isDayActive(d)">
-        <div class="day-toggle">
-          <label class="switch">
-            <input type="checkbox" [checked]="isDayActive(d)" (change)="toggleDay(d)" />
-            <span class="slider round"></span>
-          </label>
-          <span class="day-name">{{ translateDay(d) }}</span>
-        </div>
-        
-        <div class="time-range" *ngIf="isDayActive(d)">
-          <input type="time" [value]="getRule(d)?.inicio" (change)="updateTime(d, 'inicio', $event)" />
-          <span>até</span>
-          <input type="time" [value]="getRule(d)?.fim" (change)="updateTime(d, 'fim', $event)" />
-        </div>
-        <div class="time-range closed" *ngIf="!isDayActive(d)">
-          <span>Fechado</span>
-        </div>
-      </div>
-    </div>
-  </article>
-</div>
+    <button type="submit" [disabled]="saving" class="w-full sm:w-auto mt-4 px-6 py-3 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-medium disabled:opacity-60">{{ saving ? 'Salvando...' : 'Salvar horários' }}</button>
+  </form>
+</article>

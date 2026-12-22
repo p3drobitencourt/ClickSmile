@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AuthService } from './auth.service';
 import { LogoComponent } from '../shared/logo.component';
 import { Subscription } from 'rxjs';
+import { mensagemDeErro } from '../shared/http-error.interceptor';
 
 export function sanitizedPhoneValidator(): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
@@ -46,6 +47,7 @@ export function sanitizedCpfValidator(): ValidatorFn {
 export class RegisterComponent implements OnInit, OnDestroy {
   loading = false;
   erro = '';
+  erroClinicas = false;
   clinicas: {id: string, nomeFantasia: string, cnpj: string}[] = [];
 
   form: FormGroup;
@@ -118,11 +120,17 @@ export class RegisterComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit() {
+    await this.carregarClinicas();
+  }
+
+  async carregarClinicas() {
+    this.erroClinicas = false;
     try {
       this.clinicas = await this.auth.getClinicas();
-    } catch (e) {
-      console.error('Erro ao carregar clínicas', e);
+    } catch {
+      this.erroClinicas = true;
     }
+    this.cdr.markForCheck();
   }
 
   async submit() {
@@ -160,13 +168,7 @@ export class RegisterComponent implements OnInit, OnDestroy {
         await this.router.navigateByUrl('/onboarding');
       }
     } catch (err: unknown) {
-      const e = err as { error?: { detail?: string; message?: string }, message?: string };
-      const errResponse = err as any;
-      let msg = e?.error?.detail || e?.error?.message || e?.message || 'Não foi possível concluir o cadastro.';
-
-      // Removida a conversão genérica do 409 para dar prioridade à mensagem real do backend (CRO, CNPJ, Email, etc.)
-      
-      this.erro = msg;
+      this.erro = mensagemDeErro(err, 'Não foi possível concluir o cadastro. Tente novamente.');
     } finally {
       this.loading = false;
       this.cdr.detectChanges();

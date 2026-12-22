@@ -5,7 +5,7 @@ import { AuthService } from './auth.service';
 @Component({
   selector: 'app-home-redirect',
   standalone: true,
-  template: '<div class="p-6 text-slate-200">Redirecting...</div>',
+  template: '<div class="p-6 text-cs-muted">Abrindo seu painel...</div>',
 })
 export class HomeRedirectComponent implements OnInit {
   constructor(private auth: AuthService, private router: Router) {}

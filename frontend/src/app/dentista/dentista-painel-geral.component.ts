@@ -1,221 +1,218 @@
-import { Component, OnInit, inject, DestroyRef, ChangeDetectorRef, HostListener } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-
-import { CalendarOptions } from '@fullcalendar/core';
-import dayGridPlugin from '@fullcalendar/daygrid';
-import timeGridPlugin from '@fullcalendar/timegrid';
-import interactionPlugin from '@fullcalendar/interaction';
+import { Component, DestroyRef, HostListener, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { FullCalendarModule } from '@fullcalendar/angular';
+import { CalendarOptions, EventClickArg, EventDropArg } from '@fullcalendar/core';
+import ptBr from '@fullcalendar/core/locales/pt-br';
+import dayGridPlugin from '@fullcalendar/daygrid';
+import interactionPlugin from '@fullcalendar/interaction';
+import timeGridPlugin from '@fullcalendar/timegrid';
+import { merge } from 'rxjs';
+import { finalize, skip } from 'rxjs/operators';
 
 import { AuthService } from '../auth/auth.service';
-import { ChatService, ChatMessageView } from '../services/chat.service';
+import { AgendaAdminService } from '../services/agenda-admin.service';
 import { AgendamentoService } from '../services/agendamento';
+import { AgendamentoResumo } from '../services/agendamento.models';
+import { ChatService, SessaoChatDetalhe, SessaoChatStatus } from '../services/chat.service';
+import { ConversaComponent } from '../shared/components/conversa.component';
+import { ToastService } from '../shared/toast.service';
 
 @Component({
   selector: 'app-dentista-painel-geral',
   standalone: true,
-  imports: [CommonModule, FormsModule, FullCalendarModule],
+  imports: [CommonModule, RouterLink, FullCalendarModule, ConversaComponent],
   templateUrl: './dentista-painel-geral.component.html',
   styleUrl: './dentista-painel-geral.component.scss'
 })
 export class DentistaPainelGeralComponent implements OnInit {
-  dentistaId = '';
-  isMobile = false;
-  showMobileChat = false;
+  chatAberto = false;
+  semHorarios = false;
+  sessoes: SessaoChatDetalhe[] = [];
+  selecionada: SessaoChatDetalhe | null = null;
+
+  consulta: AgendamentoResumo | null = null;
+  cancelando = false;
+  abrindoChat = false;
 
   calendarOptions: CalendarOptions = {
     plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin],
-    initialView: 'timeGridWeek',
-    headerToolbar: {
-      left: 'prev,next today',
-      center: 'title',
-      right: 'dayGridMonth,timeGridWeek'
-    },
-    slotMinTime: '06:00:00',
-    slotMaxTime: '22:00:00',
+    locale: ptBr,
+    initialView: window.innerWidth < 768 ? 'timeGridDay' : 'timeGridWeek',
+    headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
+    height: 'auto',
+    // O horário já está na régua ao lado; sem ele sobra espaço para o nome do paciente.
+    views: { timeGrid: { displayEventTime: false } },
+    slotMinTime: '07:00:00',
+    slotMaxTime: '20:00:00',
     allDaySlot: false,
     nowIndicator: true,
     editable: true,
     eventDurationEditable: false,
-    selectable: true,
-    eventClick: this.handleEventClick.bind(this),
-    eventDrop: this.handleEventDrop.bind(this),
+    longPressDelay: 400,
+    eventAllow: (_, evento) => !!evento?.start && evento.start.getTime() > Date.now(),
+    eventClick: (info) => this.abrirConsulta(info),
+    eventDrop: (info) => this.reagendar(info),
     events: []
   };
 
-  activeChats: string[] = [];
-  chatRooms: Record<string, { clienteNome: string; messages: ChatMessageView[], clienteId?: string }> = {};
-  selectedChatId: string | null = null;
-  draftMessage = '';
-
   private auth = inject(AuthService);
   private agendamentoService = inject(AgendamentoService);
-  private chatService = inject(ChatService);
+  private agendas = inject(AgendaAdminService);
+  private chat = inject(ChatService);
+  private toast = inject(ToastService);
   private destroyRef = inject(DestroyRef);
-  private cdr = inject(ChangeDetectorRef);
+  private readonly dentistaId = this.auth.getSubject() ?? '';
 
-  @HostListener('window:resize')
-  onResize() {
-    this.checkMobile();
+  get pendentes(): number {
+    return this.sessoes.filter((s) => s.status === SessaoChatStatus.PENDING).length;
+  }
+
+  get consultaFutura(): boolean {
+    return !!this.consulta && new Date(this.consulta.inicioAt).getTime() > Date.now();
   }
 
   ngOnInit(): void {
-    this.checkMobile();
-    this.dentistaId = this.auth.getSubject() ?? '';
-    
-    if (this.dentistaId) {
-      this.loadAgendamentos();
-      this.listenToChats();
-    }
-  }
-
-  private checkMobile() {
-    this.isMobile = window.innerWidth < 1024; // lg em Tailwind (1024px)
-    if (!this.isMobile) {
-      this.showMobileChat = false; // reset
-    }
-  }
-
-  private loadAgendamentos() {
-    this.agendamentoService.listarPorDentista(this.dentistaId).pipe(
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe({
-      next: (agendamentos) => {
-        const events = agendamentos.map(a => ({
-          id: a.id?.toString(),
-          title: a.pacienteNome ? `Consulta: ${a.pacienteNome}` : 'Consulta Agendada',
-          start: a.inicioAt,
-          // Vamos assumir duração padrão de 30 min se não houver fim (ou se vier da API)
-          end: a.inicioAt ? new Date(new Date(a.inicioAt).getTime() + 30 * 60000).toISOString() : undefined,
-          backgroundColor: '#3b82f6', // blue-500
-          borderColor: '#2563eb', // blue-600
-          textColor: '#ffffff',
-          extendedProps: {
-            clienteId: a.pacienteId,
-            clienteNome: a.pacienteNome
-          }
-        }));
-        
-        this.calendarOptions = {
-          ...this.calendarOptions,
-          events
-        };
-        this.cdr.detectChanges();
+    this.carregarAgenda();
+    this.carregarSessoes();
+    this.agendas.getByDentist(this.dentistaId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (a) => {
+        const regras = a.regras.filter((r) => r.ativo);
+        this.semHorarios = regras.length === 0;
+        if (regras.length) {
+          // Mostra o expediente inteiro, mesmo de quem atende bem cedo ou à noite.
+          const inicio = regras.map((r) => r.inicio).sort()[0];
+          const fim = regras.map((r) => r.fim).sort().at(-1)!;
+          this.calendarOptions = {
+            ...this.calendarOptions,
+            slotMinTime: inicio < '07:00' ? inicio : '07:00:00',
+            slotMaxTime: fim > '20:00' ? '24:00:00' : '20:00:00',
+          };
+        }
       },
-      error: (err) => console.error('Erro ao carregar agendamentos:', err)
+      error: () => undefined,
+    });
+
+    this.chat.conectar();
+    this.chat.agendaAlterada$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.carregarAgenda());
+    merge(this.chat.status$, this.chat.conectado$).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.carregarSessoes());
+    this.chat.solicitacoes$.pipe(skip(1), takeUntilDestroyed(this.destroyRef)).subscribe((s) => {
+      if (s.length) {
+        this.toast.show('Um paciente quer conversar com você.', 'Nova conversa', 'info');
+        this.carregarSessoes();
+      }
     });
   }
 
-  private listenToChats() {
-    this.chatService.connectDentista(this.dentistaId).pipe(
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe(update => {
-       if (update) {
-         if (!this.activeChats.includes(update.roomId)) {
-           this.activeChats.push(update.roomId);
-           this.chatRooms[update.roomId] = { clienteNome: update.clienteNome, messages: [] };
-         }
-         this.chatRooms[update.roomId].messages = update.messages;
-         this.cdr.detectChanges();
-       }
-    });
-
-    // Se novas solicitações chegarem, queremos saber
-    this.chatService.solicitacoes$.pipe(
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe(solicitacoes => {
-       solicitacoes.forEach(s => {
-         if (this.chatRooms[s.id]) {
-            this.chatRooms[s.id].clienteId = s.clienteId;
-         }
-       });
-    });
+  selecionar(sessao: SessaoChatDetalhe | null): void {
+    this.selecionada = sessao;
+    this.chatAberto = true;
   }
 
-  handleEventClick(clickInfo: any) {
-    const props = clickInfo.event.extendedProps;
-    if (props && props.clienteId) {
-      // 1. Procurar nas salas ativas se já temos chat com esse clienteId
-      // Obs: A estrutura atual indexa por roomId. Precisamos achar a sala com esse clienteId.
-      let foundRoomId = null;
-      for (const roomId of this.activeChats) {
-         if (String(this.chatRooms[roomId].clienteId) === String(props.clienteId) || 
-             this.chatRooms[roomId].clienteNome === props.clienteNome) {
-             foundRoomId = roomId;
-             break;
-         }
-      }
+  statusMudou(status: SessaoChatStatus): void {
+    if (this.selecionada) {
+      this.selecionada = { ...this.selecionada, status };
+    }
+    this.carregarSessoes();
+    this.carregarAgenda();
+  }
 
-      if (foundRoomId) {
-        this.selectChat(foundRoomId);
-      } else {
-        // 2. Não encontrou, vamos iniciar/solicitar um chat.
-        this.chatService.solicitarChat(props.clienteId, this.dentistaId).subscribe({
-          next: (res) => {
-             this.selectChat(res.id);
-             // Salvar a relação
-             if (this.chatRooms[res.id]) {
-               this.chatRooms[res.id].clienteId = props.clienteId;
-               this.chatRooms[res.id].clienteNome = props.clienteNome;
-             }
-          },
-          error: (err) => console.error('Falha ao iniciar chat com cliente:', err)
-        });
-      }
+  @HostListener('document:keydown.escape')
+  fecharConsulta(): void {
+    if (!this.cancelando) {
+      this.consulta = null;
     }
   }
 
-  handleEventDrop(dropInfo: any) {
-    const agendamentoId = dropInfo.event.id;
-    const newStart = dropInfo.event.start;
-    if (!agendamentoId || !newStart) {
-      dropInfo.revert();
+  conversarComPaciente(): void {
+    const pacienteId = this.consulta?.pacienteUsuarioId;
+    if (!pacienteId || this.abrindoChat) return;
+    this.abrindoChat = true;
+    this.chat.solicitarChat(pacienteId, this.dentistaId)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.abrindoChat = false)))
+      .subscribe({
+        next: (sala) => {
+          this.consulta = null;
+          this.chatAberto = true;
+          this.carregarSessoes(sala.id);
+        },
+        error: () => undefined, // o interceptor já avisou
+      });
+  }
+
+  cancelarConsulta(): void {
+    if (!this.consulta || this.cancelando) return;
+    this.cancelando = true;
+    this.agendamentoService.cancelar(String(this.consulta.id))
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
+        this.cancelando = false;
+        this.consulta = null;
+      }))
+      .subscribe({
+        next: () => {
+          this.toast.show('O horário voltou a ficar livre.', 'Consulta cancelada', 'success');
+          this.carregarAgenda();
+        },
+        error: () => undefined,
+      });
+  }
+
+  private abrirConsulta(info: EventClickArg): void {
+    this.consulta = info.event.extendedProps['consulta'];
+  }
+
+  private reagendar(info: EventDropArg): void {
+    const inicio = info.event.start;
+    if (!inicio) {
+      info.revert();
       return;
     }
-    
-    // Converte para ISO String (ajustando fuso caso o JS retorne local)
-    const novoInicioAt = new Date(newStart.getTime() - (newStart.getTimezoneOffset() * 60000)).toISOString().slice(0, 19);
-    
-    this.agendamentoService.reagendar(agendamentoId, novoInicioAt).subscribe({
-       next: () => {
-         // O card de consulta já está atualizado no UI (FullCalendar cuida disso visualmente)
-         console.log(`Agendamento ${agendamentoId} movido para ${novoInicioAt}`);
-       },
-       error: (err) => {
-         console.error('Erro ao reagendar, revertendo movimento:', err);
-         dropInfo.revert();
-       }
+    const quando = inicio.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    if (!confirm(`Mudar a consulta de ${info.event.title} para ${quando}?`)) {
+      info.revert();
+      return;
+    }
+    this.agendamentoService.reagendar(info.event.id, inicio.toISOString()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.toast.show(`Nova data: ${quando}.`, 'Consulta remarcada', 'success');
+        this.carregarAgenda();
+      },
+      error: () => info.revert(),
     });
   }
 
-  selectChat(chatId: string) {
-    this.selectedChatId = chatId;
-    if (this.isMobile) {
-      this.showMobileChat = true;
-    }
-    this.cdr.detectChanges();
+  private carregarAgenda(): void {
+    this.agendamentoService.listarPorDentista(this.dentistaId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (lista) => {
+        this.calendarOptions = {
+          ...this.calendarOptions,
+          events: lista.filter((a) => a.status !== 'CANCELADO').map((a) => {
+            const passou = new Date(a.inicioAt).getTime() <= Date.now();
+            return {
+              id: String(a.id),
+              title: a.pacienteNome ?? 'Paciente',
+              start: a.inicioAt,
+              end: a.fimAt,
+              editable: !passou,
+              classNames: passou ? ['consulta-passada'] : [],
+              extendedProps: { consulta: a },
+            };
+          }),
+        };
+      },
+      error: () => undefined,
+    });
   }
 
-  closeMobileChat() {
-    this.showMobileChat = false;
-  }
-
-  sendMessage() {
-    if (!this.selectedChatId || !this.draftMessage.trim()) return;
-    
-    // Procura o clienteId da sala atual
-    let recipientId = this.chatRooms[this.selectedChatId].clienteId;
-    if (!recipientId) recipientId = this.dentistaId; // Fallback temporário
-
-    this.chatService.send(
-      this.selectedChatId,
-      this.dentistaId,
-      'Dentista',
-      recipientId,
-      this.draftMessage.trim()
-    );
-    this.draftMessage = '';
+  private carregarSessoes(abrirId?: string): void {
+    this.chat.getSessoesAtivas().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (sessoes) => {
+        this.sessoes = [...sessoes].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'));
+        const id = abrirId ?? this.selecionada?.id;
+        this.selecionada = sessoes.find((s) => s.id === id) ?? null;
+      },
+      error: () => undefined,
+    });
   }
 }

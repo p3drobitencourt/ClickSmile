@@ -11,6 +11,11 @@
     "src/**/*.ts"
   ],
   "exclude": [
-    "src/**/*.spec.ts"
+    "src/**/*.spec.ts",
+    "src/test-setup.ts",
+    // Telas antigas, sem rota: foram substituídas por dentista-painel-geral e config-view.
+    "src/app/dentista/agenda-view.component.ts",
+    "src/app/dentista/dentista-dashboard.component.ts",
+    "src/app/dentista/components/dentista-chat-requests.component.ts"
   ]
 }

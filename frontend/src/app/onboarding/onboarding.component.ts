@@ -1,25 +1,22 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AuthService } from '../auth/auth.service';
 
+/** Boas-vindas após criar a clínica: os dados dela já foram salvos no cadastro. */
 @Component({
   selector: 'app-onboarding',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, RouterLink],
   templateUrl: './onboarding.component.html',
   styleUrl: './onboarding.component.scss'
 })
 export class OnboardingComponent {
-  clinica = '';
-  cnpj = '';
-  telefone = '';
+  dentista = true;
 
-  constructor(private router: Router) {}
-
-  concluir() {
-    // Placeholder local until backend onboarding endpoint is implemented.
-    localStorage.setItem('onboardingConcluido', 'true');
-    this.router.navigateByUrl('/');
+  constructor() {
+    inject(AuthService).getProfile()
+      .then((perfil) => (this.dentista = perfil?.perfil === 'DENTISTA'))
+      .catch(() => undefined);
   }
 }

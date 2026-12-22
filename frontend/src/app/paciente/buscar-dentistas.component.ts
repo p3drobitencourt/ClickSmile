@@ -1,515 +1,313 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject, DestroyRef, signal, effect, ChangeDetectorRef, NgZone } from '@angular/core';
-import { HttpClientModule, HttpClient } from '@angular/common/http';
+import { AfterViewInit, Component, DestroyRef, HostListener, NgZone, OnDestroy, OnInit, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterModule, ActivatedRoute, Router } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Router } from '@angular/router';
+import { finalize } from 'rxjs/operators';
 import * as L from 'leaflet';
 import 'leaflet.heat';
 import { AuthService } from '../auth/auth.service';
 import { AgendamentoService } from '../services/agendamento';
-import { ChatMessageView, ChatService, SessaoChatStatus } from '../services/chat.service';
+import { ChatService } from '../services/chat.service';
 import { DentistDirectoryService, DentistSummary, ScheduleSlot } from '../services/dentist-directory.service';
-import { RuntimeConfigService } from '../services/runtime-config.service';
-import { MeusAgendamentosComponent } from './meus-agendamentos.component';
 import { SkeletonCardComponent } from '../shared/components/skeleton-card.component';
-import { DashboardStateService, DashboardTab } from '../services/dashboard-state.service';
+import { dataLocal } from '../shared/data';
+import { ToastService } from '../shared/toast.service';
 
-export interface DaySchedule {
-  dateObj: Date;
+interface DaySchedule {
   dateString: string;
   weekday: string;
   dayAndMonth: string;
   slots: ScheduleSlot[];
 }
 
+/** Valor do controle deslizante que significa "sem limite de distância". */
+const DISTANCIA_LIVRE = 100;
+const SAO_PAULO: L.LatLngTuple = [-23.5505, -46.6333];
+
 @Component({
   selector: 'app-buscar-dentistas',
   standalone: true,
-  imports: [CommonModule, RouterModule, HttpClientModule, FormsModule, MeusAgendamentosComponent, SkeletonCardComponent],
+  imports: [CommonModule, FormsModule, SkeletonCardComponent],
   templateUrl: './buscar-dentistas.component.html',
   styleUrl: './buscar-dentistas.component.scss',
 })
-export class BuscarDentistasComponent implements OnInit, OnDestroy {
-  activeTab: DashboardTab = 'BUSCAR';
-  
+export class BuscarDentistasComponent implements OnInit, AfterViewInit, OnDestroy {
+  readonly DISTANCIA_LIVRE = DISTANCIA_LIVRE;
+
   dentists: DentistSummary[] = [];
+  filteredDentists: DentistSummary[] = [];
+  especialidades: string[] = [];
   selectedDentist: DentistSummary | null = null;
-  
-  calendarSlots: ScheduleSlot[] = [];
   groupedSchedule: DaySchedule[] = [];
-  
+
   isLoadingDentists = false;
   isLoadingSlots = false;
-  hasError = false; 
-  
-  messages: ChatMessageView[] = [];
-  draftMessage = '';
-  bookingStatus = 'Escolha um especialista para começar.';
-  roomId = '';
-  currentUserId = '';
-  currentUserLabel = 'Cliente';
-  sessionStatus: SessaoChatStatus | null = null;
-  SessaoChatStatus = SessaoChatStatus; 
-  userLocation: {lat: number, lng: number} | undefined;
-  
-  // Location UX
-  locationState: 'PENDING' | 'GRANTED' | 'DENIED' | 'PROMPTING' = 'PROMPTING';
+  hasError = false;
+  abrindoChat = false;
+  reservingSlotIso: string | null = null;
+  slotEscolhido: string | null = null;
 
-  // Filters
-  filters = {
-    nome: '',
-    especialidade: '',
-    distanciaMax: 30
-  };
-  sortOption: 'nearest' | 'availability' | 'name' = 'nearest';
-  
-  private map: L.Map | undefined;
-  private heatLayer: any;
-  
+  locationState: 'PENDING' | 'GRANTED' | 'DENIED' | 'PROMPTING' = 'PROMPTING';
+  filters = { nome: '', especialidade: '', distanciaMax: DISTANCIA_LIVRE };
+  sortOption: 'nearest' | 'name' = 'nearest';
+
   hoveredDentistaId = signal<string | null>(null);
+
+  private readonly meuId: string;
+  private readonly minhaClinica: string | null;
+  private userLocation?: { lat: number; lng: number };
+  private map?: L.Map;
+  private heatLayer?: L.Layer;
+  private userMarker?: L.Marker;
   private markerMap = new Map<string, L.Marker>();
-  
-  private defaultIcon = L.icon({
-    iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-    shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+  private destroyRef = inject(DestroyRef);
+
+  private readonly defaultIcon = L.icon({
+    iconUrl: 'leaflet/marker-icon.png',
+    iconRetinaUrl: 'leaflet/marker-icon-2x.png',
+    shadowUrl: 'leaflet/marker-shadow.png',
     iconSize: [25, 41],
     iconAnchor: [12, 41],
-    popupAnchor: [1, -34],
     shadowSize: [41, 41]
   });
-  private chatSubscription?: Subscription;
-  private sessionStatusSub?: Subscription;
 
-  reservingSlotIso: string | null = null;
+  private readonly activeIcon = L.divIcon({
+    className: 'custom-active-marker',
+    html: '<div class="w-8 h-8 bg-cs-primary rounded-full border-2 border-white shadow-lg animate-bounce"></div>',
+    iconSize: [32, 32],
+    iconAnchor: [16, 32]
+  });
 
   constructor(
-    private auth: AuthService,
+    auth: AuthService,
     private agendamentoService: AgendamentoService,
     private dentistDirectory: DentistDirectoryService,
     private chatService: ChatService,
-    private http: HttpClient,
-    private runtime: RuntimeConfigService,
-    private cdr: ChangeDetectorRef,
-    private ngZone: NgZone,
-    private dashboardState: DashboardStateService,
-    private route: ActivatedRoute,
+    private toast: ToastService,
+    private zone: NgZone,
     private router: Router
   ) {
-    this.setupMarkerEffects();
-  }
-
-  private destroyRef = inject(DestroyRef);
-
-  private setupMarkerEffects() {
+    this.meuId = auth.getSubject() ?? '';
+    this.minhaClinica = auth.getTenantId();
     effect(() => {
       const activeId = this.hoveredDentistaId();
       this.markerMap.forEach((marker, id) => {
-        if (id === activeId) {
-          const activeIcon = L.divIcon({
-            className: 'custom-active-marker',
-            html: `<div class="w-8 h-8 bg-blue-600 rounded-full border-2 border-white shadow-lg shadow-blue-500/50 flex items-center justify-center animate-bounce">
-                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-white" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd" /></svg>
-                   </div>`,
-            iconSize: [32, 32],
-            iconAnchor: [16, 32]
-          });
-          marker.setIcon(activeIcon);
-          marker.setZIndexOffset(1000);
-        } else {
-          marker.setIcon(this.defaultIcon);
-          marker.setZIndexOffset(0);
-        }
+        marker.setIcon(id === activeId ? this.activeIcon : this.defaultIcon);
+        marker.setZIndexOffset(id === activeId ? 1000 : 0);
       });
     });
   }
 
   ngOnInit(): void {
-    this.currentUserId = this.auth.getSubject() ?? '';
-    this.currentUserLabel = this.auth.getEmail() ?? 'Cliente';
-
-    if (!this.currentUserId) return; 
-
-    // Carrega os dentistas imediatamente antes mesmo da permissão de localização
     this.loadDentists();
-
-    this.dashboardState.activeTab$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(tab => {
-      this.setActiveTab(tab);
-      this.cdr.detectChanges();
-    });
-
-    this.route.queryParams.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
-      const tab = params['tab']?.toUpperCase();
-      if (tab === 'BUSCAR' || tab === 'CHAT_AGENDA' || tab === 'PERFIL') {
-        if (this.activeTab !== tab) {
-          this.dashboardState.setActiveTab(tab as DashboardTab);
-        }
-      } else {
-        this.router.navigate([], { relativeTo: this.route, queryParams: { tab: 'buscar' }, queryParamsHandling: 'merge' });
-      }
-    });
   }
 
-  requestLocation() {
-    this.locationState = 'PENDING';
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          this.ngZone.run(() => {
-            this.userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-            this.locationState = 'GRANTED';
-            // Atualiza os dentistas para incluir distâncias precisas
-            this.loadDentists(pos.coords.latitude, pos.coords.longitude);
-          });
-        },
-        () => {
-          this.ngZone.run(() => {
-            this.locationState = 'DENIED';
-          });
-        }
-      );
-    } else {
-      this.locationState = 'DENIED';
-    }
-  }
-
-  get filteredDentists(): DentistSummary[] {
-    let result = this.dentists.filter(d => {
-      if (this.filters.nome && !d.nome.toLowerCase().includes(this.filters.nome.toLowerCase())) return false;
-      if (this.filters.especialidade && d.especialidade.toLowerCase() !== this.filters.especialidade.toLowerCase() && this.filters.especialidade !== 'Todas') return false;
-      if (d.distanciaKm != null && d.distanciaKm > this.filters.distanciaMax) return false;
-      return true;
+  ngAfterViewInit(): void {
+    // Eventos do mapa são constantes; fora da zona não disparam verificação da tela inteira.
+    this.zone.runOutsideAngular(() => {
+      this.map = L.map('dentist-map').setView(SAO_PAULO, 11);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(this.map);
     });
-
-    result.sort((a, b) => {
-      if (this.sortOption === 'nearest') {
-        return (a.distanciaKm || 999) - (b.distanciaKm || 999);
-      } else if (this.sortOption === 'name') {
-        return a.nome.localeCompare(b.nome);
-      }
-      return 0;
-    });
-    return result;
-  }
-
-  applyFilters() {
     this.updateMapMarkers();
-  }
-
-  get especialidadesUnicas(): string[] {
-    const specs = this.dentists.map(d => d.especialidade).filter(Boolean);
-    return ['Todas', ...Array.from(new Set(specs))];
-  }
-
-  setActiveTab(tab: DashboardTab): void {
-    this.activeTab = tab;
-    if (tab === 'BUSCAR' && !this.selectedDentist) {
-      setTimeout(() => {
-        if (this.map) this.map.invalidateSize();
-      }, 100);
-    }
-  }
-
-  onCardMouseEnter(id: string): void {
-    this.hoveredDentistaId.set(id);
-  }
-
-  onCardMouseLeave(): void {
-    this.hoveredDentistaId.set(null);
-  }
-
-  loadDentists(lat?: number, lng?: number): void {
-    this.isLoadingDentists = true;
-    this.hasError = false;
-    this.dentistDirectory.listDentists(lat, lng).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (dentists) => {
-        this.isLoadingDentists = false;
-        if (dentists && dentists.length > 0) {
-          this.dentists = dentists;
-        } else {
-          this.dentists = [];
-        }
-        this.voltarAoMapa();
-        this.cdr.detectChanges();
-      },
-      error: (err) => {
-        console.error('Falha ao carregar especialistas:', err);
-        this.isLoadingDentists = false;
-        this.hasError = true;
-        this.cdr.detectChanges();
-      }
-    });
   }
 
   ngOnDestroy(): void {
-    this.chatSubscription?.unsubscribe();
-    this.sessionStatusSub?.unsubscribe();
-    if (this.map) {
-      this.map.remove();
-    }
+    this.map?.remove();
   }
 
-  selectDentist(dentist: DentistSummary): void {
-    if (!dentist) return; 
-    this.selectedDentist = dentist;
-    this.bookingStatus = `Agenda de ${dentist.nome} carregada.`;
-    this.roomId = ''; 
-    this.sessionStatus = null;
-    this.chatService.sessionStatus$.next(null);
-    this.messages = [];
-    
-    this.loadSlots(dentist.id);
-  }
-
-  carregarChatDoAgendamento(dentistaId: string): void {
-    let d = this.dentists.find(x => x.id === dentistaId);
-    if (!d) {
-      d = { id: dentistaId, nome: 'Especialista da Consulta', especialidade: 'Odontologia' } as DentistSummary;
-    }
-    
-    if (this.activeTab !== 'CHAT_AGENDA') {
-       this.dashboardState.setActiveTab('CHAT_AGENDA');
-    }
-
-    this.selectDentist(d!);
-    
-    setTimeout(() => {
-       if (!this.roomId) {
-           this.iniciarChat(d!);
-       }
-    }, 300);
-  }
-
-  voltarAoMapa(): void {
-    this.selectedDentist = null;
-    
-    setTimeout(() => {
-      let lat = -23.5505;
-      let lng = -46.6333;
-      if (this.userLocation) {
-        lat = this.userLocation.lat;
-        lng = this.userLocation.lng;
-      } else if (this.dentists.length > 0 && this.dentists[0].latitude && this.dentists[0].longitude) {
-        lat = this.dentists[0].latitude;
-        lng = this.dentists[0].longitude;
-      }
-      this.initMap(lat, lng);
-    }, 100);
-  }
-
-  private initMap(lat: number, lng: number): void {
-    const container = document.getElementById('dentist-map');
-    if (!container) return;
-
-    if (this.map) {
-      this.map.remove();
-    }
-
-    this.map = L.map('dentist-map').setView([lat, lng], 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap contributors'
-    }).addTo(this.map);
-
-    if (this.userLocation) {
-      const userIcon = L.icon({
-        ...this.defaultIcon.options,
-        iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png'
+  loadDentists(): void {
+    this.isLoadingDentists = true;
+    this.hasError = false;
+    this.dentistDirectory.listDentists()
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.isLoadingDentists = false)))
+      .subscribe({
+        next: (dentists) => {
+          this.dentists = dentists ?? [];
+          this.especialidades = [...new Set(this.dentists.map((d) => d.especialidade).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+          this.calcularDistancias();
+        },
+        error: () => (this.hasError = true),
       });
-      L.marker([this.userLocation.lat, this.userLocation.lng], { icon: userIcon })
-        .addTo(this.map)
-        .bindPopup('Sua Localização')
-        .openPopup();
-    }
+  }
 
+  requestLocation(): void {
+    if (!navigator.geolocation) {
+      this.locationState = 'DENIED';
+      return;
+    }
+    this.locationState = 'PENDING';
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        this.userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        this.locationState = 'GRANTED';
+        this.calcularDistancias();
+      },
+      () => (this.locationState = 'DENIED'),
+      { timeout: 10000, maximumAge: 300000 }
+    );
+  }
+
+  applyFilters(): void {
+    const nome = this.semAcento(this.filters.nome);
+    this.filteredDentists = this.dentists
+      .filter((d) => !nome || this.semAcento(d.nome).includes(nome))
+      .filter((d) => !this.filters.especialidade || d.especialidade === this.filters.especialidade)
+      .filter((d) => this.filters.distanciaMax >= DISTANCIA_LIVRE || d.distanciaKm == null || d.distanciaKm <= this.filters.distanciaMax)
+      .sort((a, b) =>
+        // Só é possível agendar na própria clínica, então ela vem primeiro.
+        Number(this.daMinhaClinica(b)) - Number(this.daMinhaClinica(a)) ||
+        (this.sortOption === 'nearest' ? (a.distanciaKm ?? Infinity) - (b.distanciaKm ?? Infinity) || 0 : 0) ||
+        a.nome.localeCompare(b.nome));
     this.updateMapMarkers();
   }
 
-  private updateMapMarkers(): void {
-    if (!this.map) return;
-    
-    // Clear existing
-    this.markerMap.forEach(m => m.remove());
-    this.markerMap.clear();
-    if (this.heatLayer) {
-      this.map.removeLayer(this.heatLayer);
+  limparFiltros(): void {
+    this.filters = { nome: '', especialidade: '', distanciaMax: DISTANCIA_LIVRE };
+    this.applyFilters();
+  }
+
+  daMinhaClinica(dentist: DentistSummary): boolean {
+    return dentist.tenantId === this.minhaClinica;
+  }
+
+  selectDentist(dentist: DentistSummary): void {
+    this.selectedDentist = dentist;
+    this.slotEscolhido = null;
+    this.groupedSchedule = this.agruparPorDia(dentist.slots ?? []);
+    if (this.daMinhaClinica(dentist)) {
+      this.loadSlots(dentist);
     }
+  }
 
-    const heatData: any[] = [];
-    const bounds = L.latLngBounds([]);
-
-    this.filteredDentists.forEach(d => {
-      if (d.latitude && d.longitude) {
-        const marker = L.marker([d.latitude, d.longitude], { icon: this.defaultIcon })
-          .addTo(this.map!)
-          .on('click', () => {
-             this.ngZone.run(() => this.selectDentist(d));
-          });
-        
-        // Custom popup not needed since click opens the detail panel directly now
-        marker.bindTooltip(`<b>${d.nome}</b><br>${d.especialidade}`);
-        this.markerMap.set(d.id, marker);
-        heatData.push([d.latitude, d.longitude, 1]); // intensity 1
-        bounds.extend([d.latitude, d.longitude]);
-      }
-    });
-
-    if (this.userLocation) {
-      bounds.extend([this.userLocation.lat, this.userLocation.lng]);
-    }
-
-    if (heatData.length > 0) {
-      this.heatLayer = (L as any).heatLayer(heatData, {radius: 40, blur: 25, maxZoom: 14}).addTo(this.map);
-    }
-
-    if (bounds.isValid() && this.map) {
-      this.map.fitBounds(bounds, { padding: [50, 50] });
-    }
+  @HostListener('document:keydown.escape')
+  fecharDetalhes(): void {
+    this.selectedDentist = null;
   }
 
   iniciarChat(dentist: DentistSummary): void {
-    this.chatService.solicitarChat(this.currentUserId, dentist.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(response => {
-      this.roomId = response.id;
-      this.sessionStatus = response.status;
-      this.chatService.sessionStatus$.next(response.status);
-      this.bindChat(dentist);
-      
-      // Auto-navigate to CHAT_AGENDA if not already there
-      if (this.activeTab !== 'CHAT_AGENDA') {
-         this.dashboardState.setActiveTab('CHAT_AGENDA');
-      }
-    });
+    if (this.abrindoChat) return;
+    this.abrindoChat = true;
+    this.chatService.solicitarChat(this.meuId, dentist.id)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.abrindoChat = false)))
+      .subscribe({
+        next: (sala) => void this.router.navigate(['/paciente/chat'], { queryParams: { sala: sala.id } }),
+        error: () => undefined, // o interceptor já avisou
+      });
   }
 
-  aceitarConvite(dataHora: string): void {
-    if (!this.roomId) return;
-    this.chatService.aceitarConviteAgendamento(this.roomId, dataHora).subscribe({
-      next: () => {
-        this.bookingStatus = `Consulta aceita para ${new Date(dataHora).toLocaleString('pt-BR')}.`;
-      },
-      error: (err) => {
-        this.hasError = true;
-        this.bookingStatus = 'Não foi possível agendar. O horário pode ter sido ocupado.';
-      }
-    });
-  }
+  bookSlot(): void {
+    const dentist = this.selectedDentist;
+    const inicio = this.slotEscolhido;
+    if (!dentist || !inicio || this.reservingSlotIso) return;
 
-  sendMessage(): void {
-    if (!this.selectedDentist || !this.draftMessage.trim()) return;
-    this.chatService.send(
-      this.roomId,
-      this.currentUserId,
-      this.currentUserLabel,
-      this.selectedDentist.id,
-      this.draftMessage.trim()
-    );
-    this.draftMessage = '';
-  }
-
-  bookSlot(startIso: string): void {
-    if (!this.selectedDentist) return;
-
-    this.reservingSlotIso = startIso;
-
-    this.agendamentoService.criar({
-      clienteId: this.currentUserId,
-      dentistaId: this.selectedDentist.id,
-      dataHora: startIso,
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.bookingStatus = `Consulta agendada para ${new Date(startIso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.`;
-        this.reservingSlotIso = null;
-        this.loadSlots(this.selectedDentist?.id ?? '');
-      },
-      error: () => {
-        this.reservingSlotIso = null;
-        this.bookingStatus = 'Não foi possível reservar esse horário. Tente outro slot.';
-      },
-    });
+    this.reservingSlotIso = inicio;
+    this.agendamentoService.criar({ clienteId: this.meuId, dentistaId: dentist.id, dataHora: inicio })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.reservingSlotIso = null)))
+      .subscribe({
+        next: () => {
+          const quando = new Date(inicio).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+          this.toast.show(`Consulta com Dr(a). ${dentist.nome} em ${quando}.`, 'Consulta agendada', 'success');
+          void this.router.navigateByUrl('/paciente/consultas');
+        },
+        error: () => {
+          // Provavelmente outra pessoa reservou: mostra os horários que restaram.
+          this.slotEscolhido = null;
+          this.loadSlots(dentist);
+        },
+      });
   }
 
   initials(name: string): string {
-    if (!name) return '';
-    return name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('');
+    return (name || '').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
   }
 
-  private loadSlots(dentistId: string): void {
+  private loadSlots(dentist: DentistSummary): void {
     this.isLoadingSlots = true;
-    this.calendarSlots = [];
-    this.groupedSchedule = [];
-    
-    // We could fetch them again if they are missing, but public API usually loads them?
-    // According to public API logic, slots are pre-loaded in DentistSummary
-    if (this.selectedDentist && this.selectedDentist.slots) {
-      this.calendarSlots = this.selectedDentist.slots;
-      this.groupSlotsByDay(this.calendarSlots);
-    } else {
-      // If not, we can call dentistDirectory.getSlots (not implemented in the controller though, but let's see)
-      this.dentistDirectory.getSlots(dentistId).subscribe(slots => {
-         this.calendarSlots = slots;
-         this.groupSlotsByDay(this.calendarSlots);
-      });
-    }
-    this.isLoadingSlots = false;
-  }
-
-  private groupSlotsByDay(slots: ScheduleSlot[]): void {
-    const map = new Map<string, DaySchedule>();
-    slots.forEach(slot => {
-      // Assuming 'title' logic from old code
-      const dateObj = new Date(slot.start);
-      const dateString = dateObj.toISOString().split('T')[0];
-
-      if (!map.has(dateString)) {
-        const weekdayStr = dateObj.toLocaleDateString('pt-BR', { weekday: 'short' });
-        const dayAndMonth = dateObj.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-
-        map.set(dateString, {
-          dateObj,
-          dateString,
-          weekday: weekdayStr.charAt(0).toUpperCase() + weekdayStr.slice(1).replace('.', ''),
-          dayAndMonth,
-          slots: []
-        });
-      }
-      map.get(dateString)?.slots.push(slot);
-    });
-
-    this.groupedSchedule = Array.from(map.values()).sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime());
-    this.groupedSchedule.forEach(day => {
-      day.slots.sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
-    });
-  }
-
-  getSlotTime(isoString: string): string {
-    return new Date(isoString).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  }
-
-  private bindChat(dentist: DentistSummary): void {
-    this.chatSubscription?.unsubscribe();
-    this.chatSubscription = this.chatService
-      .connect(this.roomId, this.currentUserId, dentist.nome)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((messages) => {
-        this.messages = messages;
-        this.cdr.detectChanges();
-      });
-
-    this.sessionStatusSub?.unsubscribe();
-    this.sessionStatusSub = this.chatService.sessionStatus$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(status => {
-        if (status) {
-          this.sessionStatus = status;
-          this.cdr.detectChanges();
+    this.dentistDirectory.getSlots(dentist.id)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.isLoadingSlots = false)))
+      .subscribe((slots) => {
+        if (this.selectedDentist?.id === dentist.id) {
+          this.groupedSchedule = this.agruparPorDia(slots);
         }
       });
   }
 
-  buscarCep(cep: string): void {
-    const rawCep = cep.replace(/\D/g, '');
-    if (rawCep.length === 8) {
-      console.log('Buscando CEP...', rawCep);
+  private agruparPorDia(slots: ScheduleSlot[]): DaySchedule[] {
+    const dias = new Map<string, DaySchedule>();
+    [...slots].sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime()).forEach((slot) => {
+      const data = new Date(slot.start);
+      const chave = dataLocal(data);
+      if (!dias.has(chave)) {
+        dias.set(chave, {
+          dateString: chave,
+          weekday: data.toLocaleDateString('pt-BR', { weekday: 'long' }),
+          dayAndMonth: data.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+          slots: []
+        });
+      }
+      dias.get(chave)!.slots.push(slot);
+    });
+    return [...dias.values()];
+  }
+
+  private calcularDistancias(): void {
+    const origem = this.userLocation;
+    if (origem) {
+      this.dentists.forEach((d) => {
+        d.distanciaKm = d.latitude != null && d.longitude != null
+          ? L.latLng(origem.lat, origem.lng).distanceTo([d.latitude, d.longitude]) / 1000
+          : undefined;
+      });
     }
+    this.applyFilters();
+  }
+
+  private updateMapMarkers(): void {
+    const map = this.map;
+    if (!map) return;
+
+    this.markerMap.forEach((m) => m.remove());
+    this.markerMap.clear();
+    this.heatLayer?.remove();
+    this.userMarker?.remove();
+
+    const pontos: L.LatLngTuple[] = [];
+    this.filteredDentists.forEach((d) => {
+      if (d.latitude == null || d.longitude == null) return;
+      const rotulo = document.createElement('span');
+      rotulo.textContent = `Dr(a). ${d.nome} · ${d.especialidade}`;
+      const marker = L.marker([d.latitude, d.longitude], { icon: this.defaultIcon, alt: rotulo.textContent, keyboard: false })
+        .addTo(map)
+        .bindTooltip(rotulo)
+        .on('click', () => this.zone.run(() => this.selectDentist(d)));
+      this.markerMap.set(d.id, marker);
+      pontos.push([d.latitude, d.longitude]);
+    });
+
+    // leaflet.heat se registra no L global, que não é o mesmo objeto do import de módulo.
+    const heatLayer = (window as unknown as { L?: { heatLayer?: (p: L.LatLngTuple[], o: object) => L.Layer } }).L?.heatLayer;
+    if (heatLayer && pontos.length > 0 && map.getSize().x > 0) {
+      this.heatLayer = heatLayer(pontos, { radius: 40, blur: 25, maxZoom: 14 }).addTo(map);
+    }
+
+    if (this.userLocation) {
+      const { lat, lng } = this.userLocation;
+      this.userMarker = L.marker([lat, lng], {
+        icon: L.divIcon({ className: 'custom-active-marker', html: '<div class="w-4 h-4 bg-cs-danger rounded-full border-2 border-white shadow-lg"></div>', iconSize: [16, 16] })
+      }).addTo(map).bindTooltip('Você está aqui');
+      pontos.push([lat, lng]);
+    }
+
+    if (pontos.length > 0) {
+      map.fitBounds(L.latLngBounds(pontos), { padding: [50, 50], maxZoom: 14 });
+    }
+  }
+
+  private semAcento(texto: string): string {
+    return texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase();
   }
 }

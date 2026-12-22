@@ -116,10 +116,8 @@ test.describe('Buscar Dentistas Flow', () => {
     expect(page.url()).toContain('/paciente/dashboard');
 
     // Navegar para Buscar Dentistas
-    const buscarTab = page.locator('button', { hasText: 'Buscar Dentistas' });
-    if (await buscarTab.isVisible()) {
-      await buscarTab.click();
-    }
+    await page.getByRole('navigation').getByRole('link', { name: 'Buscar Dentistas' }).click();
+    await page.waitForURL('**/paciente/buscar');
 
     // Confirmar que o mapa real foi renderizado
     await expect(page.locator('#dentist-map')).toBeVisible();
@@ -140,7 +138,7 @@ test.describe('Buscar Dentistas Flow', () => {
     await detalhesButton.click();
 
     // Validar detalhes abertos
-    const chatButton = page.locator('button', { hasText: 'Iniciar Chat' });
+    const chatButton = page.getByRole('dialog').getByRole('button', { name: 'Iniciar Chat' });
     await expect(chatButton).toBeVisible();
 
     // Observar o envio da requisição de POST /api/chat/iniciar sem interceptar
@@ -167,12 +165,12 @@ test.describe('Buscar Dentistas Flow', () => {
     await expect(chatInput).toHaveValue('Olá, tudo bem?');
     
     // Como a funcionalidade real de "Enviar" usa o componente para enviar pelo WebSocket e adiciona à UI:
-    const sendButton = page.locator('button', { hasText: 'Enviar' });
+    const sendButton = page.getByRole('button', { name: 'Enviar', exact: true });
     await expect(sendButton).toBeVisible();
     await sendButton.click();
     
     // Validar que a mensagem apareceu na lista de mensagens (UI real conectada)
-    const chatMessage = page.locator('text=Olá, tudo bem?').first();
+    const chatMessage = page.getByRole('log').getByText('Olá, tudo bem?');
     await expect(chatMessage).toBeVisible();
   });
 });
