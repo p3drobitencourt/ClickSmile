@@ -1,3 +1,5 @@
+> **Registro histórico.** Descreve o estado do sistema na data do teste e não foi atualizado com as correções posteriores.
+
 # CLICKSMILE — QA E2E PRODUÇÃO
 
 ## Ambiente
