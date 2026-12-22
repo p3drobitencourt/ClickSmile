@@ -55,7 +55,6 @@ Precisa de JDK 21. Na pasta `backend`:
 - Projeto de estudo e portfólio.
 - A persistência da agenda e dos agendamentos está em correção ([#6](https://github.com/p3drobitencourt/ClickSmile/pull/6)).
 - Parte dos testes de integração e de ponta a ponta está falhando e em revisão ([#5](https://github.com/p3drobitencourt/ClickSmile/pull/5)).
-- O Docker Compose sobe um Redis, mas a aplicação ainda não o utiliza.
 
 ## Autoria
 
