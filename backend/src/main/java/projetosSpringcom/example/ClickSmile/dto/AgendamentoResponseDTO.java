@@ -13,5 +13,6 @@ public record AgendamentoResponseDTO(
         OffsetDateTime inicioAt,
         OffsetDateTime fimAt,
         StatusAgendamento status,
-        String observacoes
+        String observacoes,
+        UUID pacienteUsuarioId
 ) {}

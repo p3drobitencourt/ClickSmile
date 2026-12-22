@@ -3,7 +3,6 @@ import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
 import { authGuard, pacienteGuard, dentistaGuard, recepcaoGuard, adminGuard } from './auth/role.guard';
 import { OnboardingComponent } from './onboarding/onboarding.component';
-import { DashboardComponent } from './dashboard/dashboard';
 import { HomeRedirectComponent } from './auth/home-redirect.component';
 
 const DentistaPainelGeralComponent = () => import('./dentista/dentista-painel-geral.component').then((m) => m.DentistaPainelGeralComponent);

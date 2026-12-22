@@ -1,47 +1,34 @@
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { Observable, from, throwError } from 'rxjs';
+import { from, throwError } from 'rxjs';
 import { catchError, switchMap } from 'rxjs/operators';
 import { AuthService } from './auth.service';
+import { isApiUrl } from '../services/runtime-config.service';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
+  // O token só vai para a nossa API, nunca para ViaCEP, mapa etc.
+  if (!isApiUrl(req.url)) {
+    return next(req);
+  }
+
   const authService = inject(AuthService);
+  const comToken = () => {
+    const token = authService.getAccessToken();
+    return token ? req.clone({ headers: req.headers.set('Authorization', 'Bearer ' + token) }) : req;
+  };
 
-  // Auth endpoints should not trigger refresh-on-401 recursion.
-  const isAuthEndpoint =
-    req.url.includes('/api/auth/login') ||
-    req.url.includes('/api/auth/refresh') ||
-    req.url.includes('/api/auth/logout') ||
-    req.url.includes('/auth/login') ||
-    req.url.includes('/auth/refresh') ||
-    req.url.includes('/auth/logout') ||
-    req.url.includes('/api/auth/register');
+  // Rotas de autenticação não podem disparar a renovação da sessão (recursão).
+  const isAuthEndpoint = req.url.includes('/api/auth/');
 
-  const token = authService.getAccessToken();
-  const authReq = token ? req.clone({ headers: req.headers.set('Authorization', 'Bearer ' + token) }) : req;
-
-  return next(authReq).pipe(
+  return next(comToken()).pipe(
     catchError((err: unknown) => {
-      if (err instanceof HttpErrorResponse) {
-        if (!isAuthEndpoint && err.status === 401) {
-          // try refresh once
-          return from(authService.refreshOnce()).pipe(
-            switchMap(() => {
-              const newToken = authService.getAccessToken();
-              const retryReq = newToken ? req.clone({ headers: req.headers.set('Authorization', 'Bearer ' + newToken) }) : req;
-              return next(retryReq);
-            }),
-            catchError((e: unknown) => {
-              // Ensure we throw the 401 from the refresh attempt so HttpErrorInterceptor can clear session
-              if (e instanceof HttpErrorResponse && e.status === 401) {
-                  return throwError(() => Object.assign({}, e, { isRefreshFailure: true }));
-              }
-              return throwError(() => e);
-            })
-          );
-        }
+      if (isAuthEndpoint || !(err instanceof HttpErrorResponse) || err.status !== 401) {
+        return throwError(() => err);
       }
-      return throwError(() => err);
+      return from(authService.refreshOnce()).pipe(
+        catchError(() => throwError(() => err)),
+        switchMap(() => next(comToken()))
+      );
     })
   );
 };

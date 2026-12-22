@@ -1,11 +1,20 @@
 <div class="corporate-shell">
-  <aside class="sidebar">
+  <header class="topbar">
+    <button type="button" class="menu-button" (click)="menuAberto = !menuAberto" [attr.aria-expanded]="menuAberto" aria-controls="menu-lateral" aria-label="Abrir menu">
+      <i class="pi" [ngClass]="menuAberto ? 'pi-times' : 'pi-bars'"></i>
+    </button>
+    <strong>ClickSmile</strong>
+    <span class="role-badge">{{ perfilLabel }}</span>
+  </header>
+  <div class="menu-overlay" *ngIf="menuAberto" (click)="fecharMenu()"></div>
+
+  <aside class="sidebar" id="menu-lateral" [class.aberta]="menuAberto">
     <div class="brand">
       <h2>ClickSmile</h2>
-      <p class="role-badge">{{ isDentista ? 'Dentista' : (isRecepcao ? 'Recepção' : (isAdmin ? 'Admin' : 'Cliente')) }}</p>
+      <p class="role-badge">{{ perfilLabel }}</p>
     </div>
     
-    <nav class="nav-links">
+    <nav class="nav-links" aria-label="Navegação principal" (click)="fecharMenu()">
       <ng-container *ngIf="isAdmin">
         <a routerLink="/admin" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">Gestão Global</a>
       </ng-container>
@@ -43,14 +52,14 @@
     <div class="user-profile">
       <div class="avatar">{{ userEmail.charAt(0).toUpperCase() }}</div>
       <div class="info">
-        <strong>Meu Perfil</strong>
+        <strong>Minha conta</strong>
         <small>{{ userEmail }}</small>
         <div class="user-actions">
-          <a href="#" (click)="toggleTheme($event)" class="theme-toggle">
+          <button type="button" (click)="toggleTheme($event)" class="theme-toggle">
             <i class="pi" [ngClass]="themeService.isDarkMode() ? 'pi-sun' : 'pi-moon'"></i>
             {{ themeService.isDarkMode() ? 'Modo Claro' : 'Modo Escuro' }}
-          </a>
-          <a href="#" (click)="logout($event)" class="logout-link">Sair</a>
+          </button>
+          <button type="button" (click)="logout($event)" class="logout-link">Sair</button>
         </div>
       </div>
     </div>

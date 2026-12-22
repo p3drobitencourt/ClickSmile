@@ -1,5 +1,7 @@
 package projetosSpringcom.example.ClickSmile.controller;
 
+import projetosSpringcom.example.ClickSmile.security.Ator;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,7 +66,8 @@ public class DentistaPerfilController {
 
     @PutMapping("/{id}/perfil")
     @Transactional
-    public ResponseEntity<DentistaPerfilDTO> updatePerfil(@PathVariable UUID id, @RequestBody DentistaPerfilDTO dto) {
+    public ResponseEntity<DentistaPerfilDTO> updatePerfil(@PathVariable UUID id, @Valid @RequestBody DentistaPerfilDTO dto) {
+        Ator.atual().exigirProprioOuAdmin(id);
         return usuarioRepository.findById(id)
                 .filter(Dentista.class::isInstance)
                 .map(Dentista.class::cast)

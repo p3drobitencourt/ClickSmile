@@ -1,6 +1,7 @@
 import { bootstrapApplication } from '@angular/platform-browser';
 import { appConfig } from './app/app.config';
 import { App } from './app/app';
+import { environment } from './environments/environment';
 
 (window as any).global = window;
 
@@ -14,11 +15,7 @@ interface CustomWindow extends Window {
 async function reportClientError(payload: Record<string, unknown>) {
   try {
     const body = JSON.stringify(payload);
-    const win = window as unknown as CustomWindow;
-    const runtimeBase = win.__RUNTIME__?.backendUrl || '';
-    const endpoint = runtimeBase
-      ? `${runtimeBase.replace(/\/+$/, '')}/api/internal/client-error`
-      : '/api/internal/client-error';
+    const endpoint = `${environment.apiUrl}/api/internal/client-error`;
 
     await fetch(endpoint, {
       method: 'POST',

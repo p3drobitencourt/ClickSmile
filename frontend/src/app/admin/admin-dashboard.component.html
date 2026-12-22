@@ -1,15 +1,16 @@
 <div class="dashboard-container">
   <header class="hero-panel">
     <div>
-      <p class="eyebrow">Gestão Global</p>
-      <h1>Visão Panorâmica do ClickSmile</h1>
+      <p class="eyebrow">Gestão da clínica</p>
+      <h1>Visão geral</h1>
     </div>
+    <button type="button" class="btn-primary" (click)="abrirNovoMembro()">Novo membro da equipe</button>
   </header>
 
   <!-- Toolbar -->
-  <div class="toolbar" style="display: flex; gap: 1rem; margin-bottom: 2rem;">
-    <input type="date" [(ngModel)]="startDate" class="form-input" (change)="loadMetrics()">
-    <input type="date" [(ngModel)]="endDate" class="form-input" (change)="loadMetrics()">
+  <div class="toolbar">
+    <label class="field">De<input type="date" [max]="endDate" [(ngModel)]="startDate" (change)="loadMetrics()"></label>
+    <label class="field">Até<input type="date" [min]="startDate" [(ngModel)]="endDate" (change)="loadMetrics()"></label>
     <span *ngIf="loadingMetrics" style="align-self: center;">Carregando...</span>
   </div>
 
@@ -23,7 +24,7 @@
     <div class="metric-card">
       <p>Consultas Realizadas</p>
       <h3>{{ metrics.agendamentosConcluidos }}</h3>
-      <span class="subtext">de {{ metrics.totalAgendamentos }} no total</span>
+      <span class="subtext">no período · {{ metrics.totalAgendamentos }} marcadas desde o início</span>
     </div>
     <div class="metric-card">
       <p>Taxa de Cancelamentos</p>
@@ -48,7 +49,7 @@
   <article class="surface-panel table-panel">
     <div class="panel-head">
       <div>
-        <h2>Gerenciamento de Usuários</h2>
+        <h2>Usuários</h2>
       </div>
       <span class="pill">{{ usuarios.length }} registros</span>
     </div>
@@ -58,7 +59,7 @@
         <thead>
           <tr>
             <th>Nome</th>
-            <th>Email</th>
+            <th>E-mail</th>
             <th>Perfil</th>
             <th>Status</th>
             <th class="text-right">Ação</th>
@@ -69,20 +70,20 @@
             <td><strong>{{ u.nome }}</strong></td>
             <td>{{ u.email }}</td>
             <td>
-              <span class="role-badge" [class.dentista]="u.perfil === 'DENTISTA'" [class.cliente]="u.perfil === 'CLIENTE'">
-                {{ u.perfil }}
+              <span class="role-badge" [class.dentista]="u.perfil === 'DENTISTA'" [class.paciente]="u.perfil === 'PACIENTE'">
+                {{ rotulo(u.perfil) }}
               </span>
             </td>
             <td>
               <span class="status-badge" [class.active]="u.status === 'ACTIVE'" [class.blocked]="u.status === 'BLOCKED'">
-                {{ u.status }}
+                {{ u.status === 'ACTIVE' ? 'Ativo' : 'Bloqueado' }}
               </span>
             </td>
             <td class="text-right">
-              <button class="btn-action" 
+              <button type="button" class="btn-action" 
                       [class.btn-block]="u.status === 'ACTIVE'" 
                       [class.btn-unblock]="u.status === 'BLOCKED'"
-                      *ngIf="u.perfil !== 'ADMIN'"
+                      *ngIf="u.id !== meuId"
                       (click)="toggleBlock(u)">
                 {{ u.status === 'ACTIVE' ? 'Bloquear' : 'Desbloquear' }}
               </button>
@@ -97,4 +98,25 @@
       </table>
     </div>
   </article>
+
+  <div class="modal-overlay" *ngIf="novo" (click)="fecharNovoMembro()">
+    <form class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-membro" #f="ngForm" (ngSubmit)="criarMembro(f.valid)" (click)="$event.stopPropagation()">
+      <h2 id="titulo-membro">Novo membro da equipe</h2>
+      <p>Passe o e-mail e a senha inicial para a pessoa entrar no sistema.</p>
+      <label class="field">Função
+        <select name="perfil" [(ngModel)]="novo.perfil"><option value="RECEPCAO">Recepção</option><option value="DENTISTA">Dentista</option></select>
+      </label>
+      <label class="field">Nome completo<input name="nome" [(ngModel)]="novo.nome" required maxlength="160"></label>
+      <label class="field">E-mail<input name="email" type="email" email [(ngModel)]="novo.email" required autocomplete="off"></label>
+      <label class="field">Senha inicial (mínimo de 6 caracteres)<input name="senha" type="password" [(ngModel)]="novo.senha" required minlength="6" maxlength="72" autocomplete="new-password"></label>
+      <ng-container *ngIf="novo.perfil === 'DENTISTA'">
+        <label class="field">CRO<input name="cro" [(ngModel)]="novo.cro" required></label>
+        <label class="field">Especialidade<input name="especialidade" [(ngModel)]="novo.especialidade" required></label>
+      </ng-container>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" (click)="fecharNovoMembro()">Voltar</button>
+        <button type="submit" class="btn-primary" [disabled]="criando">{{ criando ? 'Criando...' : 'Criar acesso' }}</button>
+      </div>
+    </form>
+  </div>
 </div>

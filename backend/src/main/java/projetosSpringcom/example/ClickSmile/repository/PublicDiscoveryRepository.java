@@ -24,8 +24,8 @@ public class PublicDiscoveryRepository {
     }
 
     public List<Map<String, Object>> findDentistasProximos(double lat, double lng, double latMin, double latMax, double lngMin, double lngMax) {
-        String sql = "SELECT dentista_id, nome, email, cro, especialidade, latitude, longitude, " +
-                     "(6371 * acos(cos(radians(:lat)) * cos(radians(latitude)) * cos(radians(longitude) - radians(:lng)) + sin(radians(:lat)) * sin(radians(latitude)))) AS distanciaKm " +
+        String sql = "SELECT dentista_id, nome, email, cro, especialidade, latitude, longitude, tenant_id, clinica_nome, " +
+                     "(6371 * acos(LEAST(1, GREATEST(-1, cos(radians(:lat)) * cos(radians(latitude)) * cos(radians(longitude) - radians(:lng)) + sin(radians(:lat)) * sin(radians(latitude)))))) AS distanciaKm " +
                      "FROM public.vw_dentista_publico " +
                      "WHERE latitude BETWEEN :latMin AND :latMax " +
                      "AND longitude BETWEEN :lngMin AND :lngMax " +
@@ -43,7 +43,7 @@ public class PublicDiscoveryRepository {
     }
 
     public List<Map<String, Object>> findAllDentistasComLocalizacao() {
-        String sql = "SELECT dentista_id, nome, email, cro, especialidade, latitude, longitude, NULL AS distanciaKm " +
+        String sql = "SELECT dentista_id, nome, email, cro, especialidade, latitude, longitude, tenant_id, clinica_nome, NULL AS distanciaKm " +
                      "FROM public.vw_dentista_publico";
         return jdbcTemplate.queryForList(sql);
     }
@@ -57,11 +57,11 @@ public class PublicDiscoveryRepository {
         return namedParameterJdbcTemplate.queryForList(sql, parameters);
     }
 
-    public List<Map<String, Object>> findAgendamentosByDentistasAndDataRange(List<UUID> dentistaIds, java.sql.Timestamp inicio, java.sql.Timestamp fim) {
+    public List<Map<String, Object>> findAgendamentosByDentistasAndDataRange(List<UUID> dentistaIds, java.time.OffsetDateTime inicio, java.time.OffsetDateTime fim) {
         if (dentistaIds == null || dentistaIds.isEmpty()) return List.of();
-        String sql = "SELECT id, dentista_id, data_hora, status " +
+        String sql = "SELECT id, dentista_usuario_id, inicio_at, fim_at, status " +
                      "FROM public.vw_agendamento_publico " +
-                     "WHERE dentista_id IN (:ids) AND data_hora >= :inicio AND data_hora < :fim";
+                     "WHERE dentista_usuario_id IN (:ids) AND inicio_at >= :inicio AND inicio_at < :fim";
         MapSqlParameterSource parameters = new MapSqlParameterSource();
         parameters.addValue("ids", dentistaIds);
         parameters.addValue("inicio", inicio);

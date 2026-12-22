@@ -32,13 +32,16 @@ public class AdminController {
     private final AgendamentoRepository agendamentoRepository;
     private final PacienteRepository pacienteRepository;
     private final UsuarioService usuarioService;
+    private final projetosSpringcom.example.ClickSmile.security.RegistrationService registrationService;
 
     public AdminController(AgendamentoRepository agendamentoRepository,
                            PacienteRepository pacienteRepository,
-                           UsuarioService usuarioService) {
+                           UsuarioService usuarioService,
+                           projetosSpringcom.example.ClickSmile.security.RegistrationService registrationService) {
         this.agendamentoRepository = agendamentoRepository;
         this.pacienteRepository = pacienteRepository;
         this.usuarioService = usuarioService;
+        this.registrationService = registrationService;
     }
 
     /**
@@ -59,8 +62,7 @@ public class AdminController {
         long novosPacientes         = pacienteRepository.countNovosPacientes(startDate);
         long totalDentistas         = usuarioService.countByPerfil(Perfil.DENTISTA);
         long totalAgendamentos      = agendamentoRepository.count();
-        long agendamentosConcluidos = agendamentoRepository.countByStatusAndPeriodo(
-                projetosSpringcom.example.ClickSmile.domain.StatusAgendamento.CONCLUIDO, startDate, endDate);
+        long agendamentosConcluidos = agendamentoRepository.countRealizadas(startDate, endDate, java.time.OffsetDateTime.now());
         long agendamentosCancelados = agendamentoRepository.countByStatusAndPeriodo(
                 projetosSpringcom.example.ClickSmile.domain.StatusAgendamento.CANCELADO, startDate, endDate);
         long totalNoPeriodo         = agendamentoRepository.countNovosAgendamentos(startDate);
@@ -90,11 +92,23 @@ public class AdminController {
         return ResponseEntity.ok(dtos);
     }
 
+    /** Recepcionistas e dentistas adicionais só entram na clínica por aqui; o cadastro público cria clínicas novas. */
+    @PostMapping("/usuarios")
+    @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public AdminUsuarioDTO criarMembro(@jakarta.validation.Valid @RequestBody projetosSpringcom.example.ClickSmile.dto.NovoMembroDTO dto) {
+        var u = registrationService.criarMembro(dto);
+        return new AdminUsuarioDTO(u.getId(), u.getNome(), u.getEmail(), u.getPerfil().name(), u.getStatus());
+    }
+
     @PatchMapping("/usuarios/{id}/status")
     public ResponseEntity<?> toggleUserStatus(@PathVariable UUID id, @RequestBody java.util.Map<String, String> body) {
         String newStatus = body.get("status");
         if (newStatus == null || (!newStatus.equals("ACTIVE") && !newStatus.equals("BLOCKED"))) {
             return ResponseEntity.badRequest().body("Status inválido");
+        }
+
+        if (projetosSpringcom.example.ClickSmile.security.Ator.atual().id().equals(id)) {
+            throw new IllegalArgumentException("Você não pode bloquear o próprio acesso.");
         }
 
         try {

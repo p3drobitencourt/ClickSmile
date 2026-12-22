@@ -1,21 +1,26 @@
 package projetosSpringcom.example.ClickSmile.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.messaging.simp.stomp.StompCommand;
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.ExecutorChannelInterceptor;
+import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
-import org.springframework.messaging.support.ChannelInterceptor;
-import org.springframework.messaging.simp.config.ChannelRegistration;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.messaging.Message;
-import org.springframework.messaging.MessageChannel;
-import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
-import org.springframework.messaging.simp.stomp.StompCommand;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.context.annotation.Lazy;
+import projetosSpringcom.example.ClickSmile.security.TenantContext;
+
+import java.security.Principal;
+import java.util.UUID;
 
 @Configuration
 @EnableWebSocketMessageBroker
@@ -23,85 +28,109 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtDecoder jwtDecoder;
 
+    @Value("${app.cors.allowed-origins:https://click-smile.vercel.app,http://localhost:4200}")
+    private String allowedOrigins;
+
     public WebSocketConfig(@Lazy JwtDecoder jwtDecoder) {
         this.jwtDecoder = jwtDecoder;
     }
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        registry.enableSimpleBroker("/topic", "/queue");
+        registry.enableSimpleBroker("/queue");
         registry.setApplicationDestinationPrefixes("/app");
         registry.setUserDestinationPrefix("/user");
     }
 
-    @org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origins:https://click-smile.vercel.app,http://localhost:4200}")
-    private String allowedOrigins;
-
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        String[] origins = allowedOrigins.split(",");
         registry.addEndpoint("/ws-clicksmile")
-            .setAllowedOriginPatterns(origins)
+            .setAllowedOriginPatterns(allowedOrigins.split(","))
             .withSockJS();
     }
 
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(new ChannelInterceptor() {
-            @Override
-            public Message<?> preSend(Message<?> message, MessageChannel channel) {
-                StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
-                if (StompCommand.CONNECT.equals(accessor.getCommand())) {
-                    String authHeader = accessor.getFirstNativeHeader("Authorization");
-                    if (authHeader != null && authHeader.startsWith("Bearer ")) {
-                        String token = authHeader.substring(7);
-                        try {
-                            Jwt jwt = jwtDecoder.decode(token);
-                            String userId = jwt.getSubject();
-                            String tenantId = jwt.getClaimAsString("tenantId");
-                            accessor.setUser(new StompPrincipal(userId, tenantId));
-                            if (accessor.getSessionAttributes() != null) {
-                                accessor.getSessionAttributes().put("tenantId", tenantId);
-                            }
-                        } catch (Exception e) {
-                            throw new IllegalArgumentException("Invalid token");
-                        }
-                    }
-                }
-                
-                // Propaga para a thread atual que vai rotear/processar a mensagem
-                if (accessor.getSessionAttributes() != null) {
-                    String tenantId = (String) accessor.getSessionAttributes().get("tenantId");
-                    if (tenantId != null) {
-                        projetosSpringcom.example.ClickSmile.security.TenantContext.setTenantId(java.util.UUID.fromString(tenantId));
-                    }
-                }
-                return message;
-            }
-
-            @Override
-            public void afterSendCompletion(Message<?> message, MessageChannel channel, boolean sent, Exception ex) {
-                projetosSpringcom.example.ClickSmile.security.TenantContext.clear();
-            }
-        });
+        registration.interceptors(new AutenticacaoStompInterceptor());
     }
 
-    class StompPrincipal implements java.security.Principal {
-        private final String name;
-        private final String tenantId;
+    /**
+     * O handshake é público (o navegador não envia Authorization em WebSocket); a autenticação
+     * acontece no CONNECT e vale para toda a sessão.
+     */
+    class AutenticacaoStompInterceptor implements ExecutorChannelInterceptor {
 
-        public StompPrincipal(String name, String tenantId) {
-            this.name = name;
-            this.tenantId = tenantId;
+        @Override
+        public Message<?> preSend(Message<?> message, MessageChannel channel) {
+            StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+            if (accessor == null || accessor.getCommand() == null) {
+                return message; // heartbeat
+            }
+
+            StompCommand comando = accessor.getCommand();
+            if (comando == StompCommand.CONNECT || comando == StompCommand.STOMP) {
+                autenticar(accessor);
+            } else if (comando == StompCommand.SUBSCRIBE || comando == StompCommand.SEND) {
+                if (accessor.getUser() == null) {
+                    throw new IllegalArgumentException("Conexão não autenticada.");
+                }
+                String prefixo = comando == StompCommand.SUBSCRIBE ? "/user/queue/" : "/app/";
+                String destino = accessor.getDestination();
+                if (destino == null || !destino.startsWith(prefixo)) {
+                    throw new IllegalArgumentException("Destino não permitido.");
+                }
+            }
+            aplicarTenant(message);
+            return message;
         }
 
         @Override
-        public String getName() {
-            return this.name;
+        public void afterSendCompletion(Message<?> message, MessageChannel channel, boolean sent, Exception ex) {
+            TenantContext.clear();
         }
-        
-        public String getTenantId() {
-            return this.tenantId;
+
+        /** A mensagem é processada em outra thread: o tenant precisa ser definido nela também. */
+        @Override
+        public Message<?> beforeHandle(Message<?> message, MessageChannel channel, MessageHandler handler) {
+            aplicarTenant(message);
+            return message;
+        }
+
+        @Override
+        public void afterMessageHandled(Message<?> message, MessageChannel channel, MessageHandler handler, Exception ex) {
+            TenantContext.clear();
+        }
+
+        private void autenticar(StompHeaderAccessor accessor) {
+            String header = accessor.getFirstNativeHeader("Authorization");
+            if (header == null || !header.startsWith("Bearer ")) {
+                throw new IllegalArgumentException("Token ausente.");
+            }
+            Jwt jwt;
+            try {
+                jwt = jwtDecoder.decode(header.substring(7));
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Token inválido.");
+            }
+            accessor.setUser(new StompPrincipal(jwt.getSubject()));
+            if (accessor.getSessionAttributes() != null) {
+                accessor.getSessionAttributes().put("tenantId", jwt.getClaimAsString("tenantId"));
+            }
+        }
+
+        private void aplicarTenant(Message<?> message) {
+            var atributos = org.springframework.messaging.simp.SimpMessageHeaderAccessor.getSessionAttributes(message.getHeaders());
+            Object tenantId = atributos != null ? atributos.get("tenantId") : null;
+            if (tenantId != null) {
+                TenantContext.setTenantId(UUID.fromString(tenantId.toString()));
+            }
+        }
+    }
+
+    record StompPrincipal(String name) implements Principal {
+        @Override
+        public String getName() {
+            return name;
         }
     }
 }

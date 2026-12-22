@@ -47,6 +47,7 @@ public class Agenda implements TenantAware {
     @Column(name = "hora_fim_padrao", nullable = false)
     private LocalTime horaFimPadrao = LocalTime.of(18, 0);
 
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "regra_semana", nullable = false, columnDefinition = "jsonb")
     private String regraSemanaJson = "[]";
 

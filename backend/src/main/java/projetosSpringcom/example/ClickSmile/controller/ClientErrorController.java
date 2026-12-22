@@ -1,40 +1,28 @@
 package projetosSpringcom.example.ClickSmile.controller;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.time.Instant;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Recebe erros do navegador, inclusive de quem ainda não entrou. Vai só para o log da aplicação
+ * (o disco do Render é efêmero), com tamanho limitado; a frequência é contida pelo RateLimitFilter.
+ */
 @RestController
-@CrossOrigin(origins = "*")
 @RequestMapping("/api/internal")
 public class ClientErrorController {
 
     private static final Logger log = LoggerFactory.getLogger(ClientErrorController.class);
-    private static final Path LOG_DIR = Path.of("logs");
-    private static final Path LOG_FILE = LOG_DIR.resolve("client-errors.log");
+    private static final int TAMANHO_MAXIMO = 2000;
 
     @PostMapping("/client-error")
-    public ResponseEntity<String> receiveClientError(@RequestBody String payload) {
-        try {
-            Files.createDirectories(LOG_DIR);
-            String entry = String.format("%s - %s%n", Instant.now().toString(), payload);
-            Files.writeString(LOG_FILE, entry, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            log.info("Client error logged: {}", payload);
-            return ResponseEntity.ok("logged");
-        } catch (IOException e) {
-            log.error("Failed to write client error log", e);
-            return ResponseEntity.status(500).body("failed");
-        }
+    public ResponseEntity<Void> receiveClientError(@RequestBody String payload) {
+        String resumo = payload.substring(0, Math.min(payload.length(), TAMANHO_MAXIMO)).replaceAll("\\p{Cntrl}", " ");
+        log.warn("Erro no navegador: {}", resumo);
+        return ResponseEntity.noContent().build();
     }
 }

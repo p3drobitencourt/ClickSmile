@@ -1,6 +1,10 @@
 package projetosSpringcom.example.ClickSmile.service;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import projetosSpringcom.example.ClickSmile.security.Ator;
+import java.time.Duration;
+import java.util.Optional;
 import org.springframework.transaction.annotation.Transactional;
 import projetosSpringcom.example.ClickSmile.service.AgendaService;
 import projetosSpringcom.example.ClickSmile.domain.Agendamento;
@@ -13,9 +17,6 @@ import java.util.UUID;
 import projetosSpringcom.example.ClickSmile.repository.AgendamentoRepository;
 import projetosSpringcom.example.ClickSmile.repository.PacienteRepository;
 import projetosSpringcom.example.ClickSmile.repository.UsuarioRepository;
-import projetosSpringcom.example.ClickSmile.repository.SessaoChatRepository;
-import projetosSpringcom.example.ClickSmile.domain.SessaoChat;
-import projetosSpringcom.example.ClickSmile.domain.SessaoChatStatus;
 import projetosSpringcom.example.ClickSmile.dto.AgendaResponseDTO;
 import projetosSpringcom.example.ClickSmile.dto.RegraHorarioDTO;
 import projetosSpringcom.example.ClickSmile.dto.SlotResponseDTO;
@@ -26,135 +27,140 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.HashMap;
-import java.time.format.DateTimeFormatter;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 @Service
 public class AgendamentoService {
+
+    private static final String HORARIO_OCUPADO = "Este horário acabou de ser reservado. Escolha outro.";
 
     private final AgendamentoRepository agendamentoRepository;
     private final UsuarioRepository usuarioRepository;
     private final PacienteRepository pacienteRepository;
     private final AgendaService agendaService;
-    private final SessaoChatRepository sessaoChatRepository;
-    private final SimpMessagingTemplate messagingTemplate;
 
-    public AgendamentoService(AgendamentoRepository agendamentoRepository, UsuarioRepository usuarioRepository, PacienteRepository pacienteRepository, AgendaService agendaService, SessaoChatRepository sessaoChatRepository, SimpMessagingTemplate messagingTemplate) {
+    public AgendamentoService(AgendamentoRepository agendamentoRepository, UsuarioRepository usuarioRepository, PacienteRepository pacienteRepository, AgendaService agendaService) {
         this.agendamentoRepository = agendamentoRepository;
         this.usuarioRepository = usuarioRepository;
         this.pacienteRepository = pacienteRepository;
         this.agendaService = agendaService;
-        this.sessaoChatRepository = sessaoChatRepository;
-        this.messagingTemplate = messagingTemplate;
     }
 
     @Transactional
     public AgendamentoResponseDTO criar(AgendamentoRequestDTO dto) {
-        var fimAt = dto.dataHora().plusMinutes(30);
+        AgendaResponseDTO agenda = agendaDoDentista(dto.dentistaId());
+        OffsetDateTime inicio = dto.dataHora();
+        OffsetDateTime fim = inicio.plusMinutes(agenda.slotDurationMin());
+        validarHorario(dto.dentistaId(), inicio, fim, null);
 
-        if (!agendaService.slotPermitido(dto.dentistaId(), dto.dataHora(), fimAt)) {
-            throw new IllegalStateException("Horário indisponível para a agenda desse dentista.");
-        }
-
-        agendamentoRepository.findByDentistaAndInicioAtForUpdate(dto.dentistaId(), dto.dataHora())
-            .ifPresent(a -> { throw new AgendamentoConflictException("Horário indisponível (concorrência detectada)."); });
-
+        // A tela do paciente envia o id do usuário; a equipe envia o id do cadastro de paciente.
         Paciente paciente = pacienteRepository.findById(dto.clienteId())
+            .or(() -> pacienteRepository.findByUsuarioId(dto.clienteId()))
             .orElseThrow(() -> new IllegalArgumentException("Paciente não encontrado."));
-        Dentista dentista = (Dentista) usuarioRepository.findById(dto.dentistaId())
+        Dentista dentista = usuarioRepository.findById(dto.dentistaId())
+            .filter(Dentista.class::isInstance)
+            .map(Dentista.class::cast)
             .orElseThrow(() -> new IllegalArgumentException("Dentista não encontrado."));
 
         Agendamento agendamento = new Agendamento();
+        agendamento.setAgendaId(agenda.id());
         agendamento.setPaciente(paciente);
         agendamento.setDentista(dentista);
-        agendamento.setInicioAt(dto.dataHora());
-        // default slot duration: 30 minutes (could be read from Agenda in future)
-        agendamento.setFimAt(fimAt);
+        agendamento.setInicioAt(inicio);
+        agendamento.setFimAt(fim);
         agendamento.setStatus(StatusAgendamento.CONFIRMADO);
 
+        return toDto(salvar(agendamento));
+    }
+
+    /**
+     * Ao aceitar a primeira conversa, reserva a avaliação inicial no próximo horário livre (a partir de
+     * amanhã, até 14 dias). Não reserva nada se o paciente já tem consulta futura ou se não há horário.
+     */
+    @Transactional
+    public Optional<AgendamentoResponseDTO> agendarAvaliacaoInicial(UUID pacienteUsuarioId, UUID dentistaId) {
+        if (agendamentoRepository.countFuturasDoPaciente(pacienteUsuarioId, dentistaId, OffsetDateTime.now()) > 0) {
+            return Optional.empty();
+        }
+        LocalDate amanha = LocalDate.now(ZoneId.of("America/Sao_Paulo")).plusDays(1);
+        return buscarSlotsLivres(dentistaId, amanha, amanha.plusDays(13)).stream()
+            .findFirst()
+            .map(slot -> criar(new AgendamentoRequestDTO(pacienteUsuarioId, dentistaId, slot.start())));
+    }
+
+    @Transactional
+    public AgendamentoResponseDTO cancelar(UUID id, Ator ator) {
+        Agendamento agendamento = buscarAutorizado(id, ator);
+        if (agendamento.getStatus() == StatusAgendamento.CANCELADO) {
+            return toDto(agendamento);
+        }
+        if (agendamento.getInicioAt().isBefore(OffsetDateTime.now())) {
+            throw new IllegalStateException("Não é possível cancelar uma consulta que já aconteceu.");
+        }
+        agendamento.setStatus(StatusAgendamento.CANCELADO);
         return toDto(agendamentoRepository.save(agendamento));
     }
 
     @Transactional
-    public AgendamentoResponseDTO aceitarPaciente(UUID pacienteId, UUID dentistaId) {
-        // a) Atualizar status da SessaoChat para ACTIVE
-        SessaoChat sessao = sessaoChatRepository.findByClienteIdAndDentistaId(pacienteId, dentistaId)
-            .orElseThrow(() -> new IllegalArgumentException("Sessão de chat não encontrada."));
-        
-        sessao.setStatus(SessaoChatStatus.ACTIVE);
-        sessaoChatRepository.save(sessao);
-
-        // b) Criar Agendamento para 08:00 do dia seguinte
-        ZoneId zone = ZoneId.of("America/Sao_Paulo"); // Fallback
-        OffsetDateTime amanhaOitoHoras = LocalDate.now(zone).plusDays(1).atTime(8, 0).atZone(zone).toOffsetDateTime();
-
-        AgendamentoRequestDTO req = new AgendamentoRequestDTO(pacienteId, dentistaId, amanhaOitoHoras);
-        
-        // c) O método criar() já faz a validação com @Lock(LockModeType.PESSIMISTIC_WRITE) 
-        // chamando findByDentistaAndInicioAtForUpdate()
-        AgendamentoResponseDTO agendamento = this.criar(req);
-        agendamentoRepository.flush();
-
-        // d) Enviar WebSockets
-        Map<String, Object> chatPayload = new HashMap<>();
-        chatPayload.put("action", "CHAT_ACCEPTED");
-        chatPayload.put("sessaoId", sessao.getId());
-        chatPayload.put("dentistaId", dentistaId);
-        messagingTemplate.convertAndSendToUser(
-            pacienteId.toString(),
-            "/queue/chat",
-            chatPayload
-        );
-
-        Map<String, Object> agendaPayload = new HashMap<>();
-        agendaPayload.put("action", "NEW_APPOINTMENT");
-        agendaPayload.put("agendamentoId", agendamento.id());
-        agendaPayload.put("inicioAt", agendamento.inicioAt().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
-        messagingTemplate.convertAndSendToUser(
-            dentistaId.toString(),
-            "/queue/agenda",
-            agendaPayload
-        );
-
-        return agendamento;
-    }
-
-    @Transactional
-    public void cancelar(UUID id) {
-        Agendamento agendamento = agendamentoRepository.findById(id)
-            .orElseThrow(() -> new IllegalArgumentException("Agendamento não encontrado."));
-        
-        agendamento.setStatus(StatusAgendamento.CANCELADO);
-        agendamentoRepository.save(agendamento);
-    }
-
-    @Transactional
-    public AgendamentoResponseDTO reagendar(UUID id, OffsetDateTime novoInicio) {
-        Agendamento agendamento = agendamentoRepository.findById(id)
-            .orElseThrow(() -> new IllegalArgumentException("Agendamento não encontrado."));
+    public AgendamentoResponseDTO reagendar(UUID id, OffsetDateTime novoInicio, Ator ator) {
+        Agendamento agendamento = buscarAutorizado(id, ator);
 
         if (agendamento.getStatus() == StatusAgendamento.CANCELADO) {
             throw new IllegalStateException("Não é possível reagendar um agendamento cancelado.");
         }
 
-        var fimAt = novoInicio.plusMinutes(30);
-
-        if (!agendaService.slotPermitido(agendamento.getDentista().getId(), novoInicio, fimAt)) {
-            throw new IllegalStateException("Novo horário indisponível para a agenda desse dentista.");
-        }
-
-        agendamentoRepository.findByDentistaAndInicioAtForUpdate(agendamento.getDentista().getId(), novoInicio)
-            .ifPresent(a -> {
-                if (!a.getId().equals(agendamento.getId())) {
-                    throw new AgendamentoConflictException("Horário indisponível (concorrência detectada).");
-                }
-            });
+        UUID dentistaId = agendamento.getDentista().getId();
+        OffsetDateTime fim = novoInicio.plus(Duration.between(agendamento.getInicioAt(), agendamento.getFimAt()));
+        validarHorario(dentistaId, novoInicio, fim, id);
 
         agendamento.setInicioAt(novoInicio);
-        agendamento.setFimAt(fimAt);
-        return toDto(agendamentoRepository.save(agendamento));
+        agendamento.setFimAt(fim);
+        return toDto(salvar(agendamento));
+    }
+
+    private Agendamento buscarAutorizado(UUID id, Ator ator) {
+        Agendamento agendamento = agendamentoRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("Agendamento não encontrado."));
+        boolean doDentista = agendamento.getDentista().getId().equals(ator.id());
+        if (!ator.equipe() && !doDentista && !ator.id().equals(usuarioDoPaciente(agendamento))) {
+            Ator.negar();
+        }
+        return agendamento;
+    }
+
+    private AgendaResponseDTO agendaDoDentista(UUID dentistaId) {
+        return agendaService.buscarPorDentista(dentistaId)
+            .orElseThrow(() -> new IllegalStateException("Horário indisponível: o dentista ainda não configurou a agenda."));
+    }
+
+    private void validarHorario(UUID dentistaId, OffsetDateTime inicio, OffsetDateTime fim, UUID ignorarId) {
+        if (!inicio.isAfter(OffsetDateTime.now())) {
+            throw new IllegalStateException("Escolha um horário no futuro.");
+        }
+        if (!agendaService.slotPermitido(dentistaId, inicio, fim)) {
+            throw new IllegalStateException("Horário indisponível para a agenda desse dentista.");
+        }
+        boolean ocupado = agendamentoRepository.findIdsConflitantes(dentistaId, inicio, fim).stream()
+            .anyMatch(outro -> !outro.equals(ignorarId));
+        if (ocupado) {
+            throw new AgendamentoConflictException(HORARIO_OCUPADO);
+        }
+    }
+
+    /** A constraint ex_agendamento_sem_sobreposicao decide quando duas reservas chegam ao mesmo tempo. */
+    private Agendamento salvar(Agendamento agendamento) {
+        try {
+            return agendamentoRepository.saveAndFlush(agendamento);
+        } catch (DataIntegrityViolationException e) {
+            String causa = String.valueOf(e.getMostSpecificCause().getMessage());
+            if (causa.contains("ex_agendamento_sem_sobreposicao")) {
+                throw new AgendamentoConflictException(HORARIO_OCUPADO, e);
+            }
+            throw e;
+        }
+    }
+
+    private static UUID usuarioDoPaciente(Agendamento a) {
+        return a.getPaciente().getPacienteUsuario() != null ? a.getPaciente().getPacienteUsuario().getId() : null;
     }
 
     @Transactional(readOnly = true)
@@ -164,7 +170,7 @@ public class AgendamentoService {
 
     @Transactional(readOnly = true)
     public List<AgendamentoResponseDTO> listarPorPaciente(UUID pacienteId) {
-        return agendamentoRepository.findByPacienteIdOrderByInicioAtDesc(pacienteId).stream().map(this::toDto).toList();
+        return agendamentoRepository.findDoPaciente(pacienteId).stream().map(this::toDto).toList();
     }
 
     @Transactional(readOnly = true)
@@ -191,7 +197,7 @@ public class AgendamentoService {
         for (LocalDate date = inicio; !date.isAfter(fim); date = date.plusDays(1)) {
             String dayOfWeek = date.getDayOfWeek().name();
             RegraHorarioDTO rule = regras.stream()
-                .filter(r -> r.ativo() && dayOfWeek.equalsIgnoreCase(r.diaSemana()))
+                .filter(r -> Boolean.TRUE.equals(r.ativo()) && dayOfWeek.equalsIgnoreCase(r.diaSemana()))
                 .findFirst().orElse(null);
 
             if (rule == null) continue;
@@ -199,10 +205,10 @@ public class AgendamentoService {
             LocalTime cursor = rule.inicio();
             LocalTime end = rule.fim();
 
-            while (cursor.plusMinutes(slotDuration).compareTo(end) <= 0) {
+            while (AgendaService.cabeNoExpediente(cursor, slotDuration, end)) {
                 LocalTime next = cursor.plusMinutes(slotDuration);
                 
-                boolean insidePause = rule.pausaInicio() != null && rule.pausaFim() != null &&
+                boolean insidePause = rule.pausaInicio() != null && rule.pausaFim() != null && cursor.isBefore(rule.pausaFim()) &&
                         (cursor.compareTo(rule.pausaInicio()) >= 0 && cursor.compareTo(rule.pausaFim()) < 0 ||
                          next.compareTo(rule.pausaInicio()) > 0 && next.compareTo(rule.pausaFim()) <= 0 ||
                          cursor.compareTo(rule.pausaInicio()) <= 0 && next.compareTo(rule.pausaFim()) >= 0);
@@ -241,7 +247,8 @@ public class AgendamentoService {
                 a.getInicioAt(),
                 a.getFimAt(),
                 a.getStatus(),
-                null // observacoes foram removidas
+                null, // observacoes foram removidas
+                usuarioDoPaciente(a)
         );
     }
 }

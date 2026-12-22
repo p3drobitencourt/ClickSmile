@@ -1,5 +1,6 @@
 :host {
   display: block;
+  color-scheme: dark;
   min-height: 100vh;
   color: #e5eefb;
   background:
@@ -19,7 +20,7 @@
 }
 
 .auth-shell--simple {
-  grid-template-columns: minmax(360px, 480px);
+  grid-template-columns: minmax(0, 480px);
   justify-content: center;
 }
 
@@ -135,7 +136,16 @@ h1 {
   background: rgba(2, 6, 23, 0.55);
   color: #f8fafc;
   padding: 0 16px;
-  outline: none;
+}
+
+.auth-form input:focus-visible,
+.auth-form select:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.auth-form .ng-invalid.ng-touched {
+  border-color: rgba(251, 113, 133, 0.7);
 }
 
 .grid-two {
@@ -172,10 +182,27 @@ button[type='submit']:disabled {
 
 @media (max-width: 1024px) {
   .auth-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 480px);
+    justify-content: center;
   }
 
   .grid-two {
     grid-template-columns: 1fr;
   }
+}
+
+@media (max-width: 480px) {
+  .auth-panel {
+    padding: 24px 20px;
+    border-radius: 26px;
+  }
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fecdd3;
+  text-align: left;
+  text-decoration: underline;
 }

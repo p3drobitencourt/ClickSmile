@@ -23,6 +23,27 @@ import java.util.Map;
 @RestControllerAdvice
 public class ApiProblemDetailsAdvice {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ApiProblemDetailsAdvice.class);
+
+    /** Parâmetro com tipo errado, método não suportado etc.: erro de quem chamou, não do servidor. */
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
+    public ResponseEntity<ProblemDetail> handleParametro(Exception ex, HttpServletRequest request) {
+        return problema(HttpStatus.BAD_REQUEST, "Parâmetro inválido", "Um dos parâmetros enviados é inválido.", request);
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ProblemDetail> handleMetodo(Exception ex, HttpServletRequest request) {
+        return problema(HttpStatus.METHOD_NOT_ALLOWED, "Método não permitido", "Esta operação não existe.", request);
+    }
+
+    private static ResponseEntity<ProblemDetail> problema(HttpStatus status, String titulo, String detalhe, HttpServletRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detalhe);
+        problem.setTitle(titulo);
+        problem.setInstance(URI.create(request.getRequestURI()));
+        return ResponseEntity.status(status).body(problem);
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ProblemDetail> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest request) {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNPROCESSABLE_ENTITY);
@@ -75,9 +96,8 @@ public class ApiProblemDetailsAdvice {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
         problem.setTitle("Conflito de dados");
         problem.setType(URI.create("https://clicksmile.local/problems/conflict"));
-        String cause = ex.getCause() != null ? ex.getCause().getMessage() : "";
-        String mostSpecific = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : "";
-        problem.setDetail("O registro já existe ou conflita com outra operação. " + ex.getMessage() + " | " + cause + " | " + mostSpecific);
+        log.warn("Conflito de dados em {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
+        problem.setDetail("O registro já existe ou está em uso em outro cadastro.");
         problem.setInstance(URI.create(request.getRequestURI()));
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
@@ -117,7 +137,8 @@ public class ApiProblemDetailsAdvice {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
         problem.setTitle("Erro interno");
         problem.setType(URI.create("https://clicksmile.local/problems/internal-error"));
-        problem.setDetail("Ocorreu um erro inesperado ao processar a solicitação. " + ex.getClass().getName() + ": " + ex.getMessage());
+        log.error("Erro inesperado em {}", request.getRequestURI(), ex);
+        problem.setDetail("Ocorreu um erro inesperado. Tente novamente em instantes.");
         problem.setInstance(URI.create(request.getRequestURI()));
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
     }

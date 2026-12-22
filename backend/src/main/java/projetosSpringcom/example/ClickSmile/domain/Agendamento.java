@@ -1,7 +1,6 @@
 package projetosSpringcom.example.ClickSmile.domain;
 
 import jakarta.persistence.*;
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import org.hibernate.annotations.GenericGenerator;
@@ -28,6 +27,9 @@ public class Agendamento implements TenantAware {
     @Column(name = "tenant_id", nullable = false)
     private UUID tenantId;
 
+    @Column(name = "agenda_id", nullable = false)
+    private UUID agendaId;
+
     @NotNull(message = "O paciente é obrigatório.")
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "paciente_id", nullable = false)
@@ -39,7 +41,6 @@ public class Agendamento implements TenantAware {
     private Dentista dentista;
 
     @NotNull(message = "A data de início é obrigatória.")
-    @Future(message = "A data do agendamento deve ser no futuro.")
     @Column(name = "inicio_at", nullable = false)
     private OffsetDateTime inicioAt;
 
@@ -53,4 +54,11 @@ public class Agendamento implements TenantAware {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) {
+            createdAt = OffsetDateTime.now();
+        }
+    }
 }

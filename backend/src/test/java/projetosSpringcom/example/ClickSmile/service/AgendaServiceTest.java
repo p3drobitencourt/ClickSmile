@@ -95,4 +95,26 @@ class AgendaServiceTest {
 
         assertTrue(permitido);
     }
+
+    @Test
+    void slotPermitidoDeveUsarOFusoDaAgendaQuandoOHorarioChegaEmUtc() {
+        UUID dentistaId = UUID.randomUUID();
+        Agenda agenda = new Agenda();
+        agenda.setDentistaUsuarioId(dentistaId);
+        agenda.setRegraSemanaJson("[{\"diaSemana\":\"MONDAY\",\"ativo\":true,\"inicio\":\"08:00\",\"fim\":\"18:00\"}]");
+        when(agendaRepository.findByDentistaUsuarioId(dentistaId)).thenReturn(Optional.of(agenda));
+
+        // 17:00 em São Paulo (aberto) = 20:00 UTC; 06:00 em São Paulo (fechado) = 09:00 UTC
+        OffsetDateTime aberto = OffsetDateTime.of(2026, 5, 25, 20, 0, 0, 0, ZoneOffset.UTC);
+        OffsetDateTime fechado = OffsetDateTime.of(2026, 5, 25, 9, 0, 0, 0, ZoneOffset.UTC);
+
+        assertTrue(agendaService.slotPermitido(dentistaId, aberto, aberto.plusMinutes(30)));
+        assertFalse(agendaService.slotPermitido(dentistaId, fechado, fechado.plusMinutes(30)));
+    }
+
+    @Test
+    void expedienteAteOFimDoDiaNaoDaVoltaNoRelogio() {
+        assertTrue(AgendaService.cabeNoExpediente(LocalTime.of(23, 0), 30, LocalTime.of(23, 59)));
+        assertFalse(AgendaService.cabeNoExpediente(LocalTime.of(23, 30), 30, LocalTime.of(23, 59)));
+    }
 }

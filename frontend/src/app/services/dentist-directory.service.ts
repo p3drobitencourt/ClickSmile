@@ -15,6 +15,8 @@ export interface DentistSummary {
   longitude?: number;
   distanciaKm?: number;
   slots?: ScheduleSlot[];
+  tenantId?: string;
+  clinicaNome?: string;
 }
 
 export interface ScheduleSlot {
@@ -52,8 +54,8 @@ export class DentistDirectoryService {
     );
   }
 
-  getSlots(dentistId: string): Observable<ScheduleSlot[]> {
-    const url = this.runtime.api(`/api/agendamentos/dentista/${dentistId}/slots`);
+  getSlots(dentistId: string, inicio?: string, fim?: string): Observable<ScheduleSlot[]> {
+    const url = this.runtime.api(`/api/agendamentos/dentista/${dentistId}/slots${inicio ? `?inicio=${inicio}&fim=${fim ?? inicio}` : ''}`);
     return this.http.get<ScheduleSlot[]>(url).pipe(
       catchError(() => of([]))
     );

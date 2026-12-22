@@ -11,7 +11,7 @@ import java.util.UUID;
 public record AgendaRequestDTO(
         @NotNull UUID dentistaId,
         @NotBlank String timezone,
-        @NotNull Integer slotDurationMin,
+        @NotNull @jakarta.validation.constraints.Min(value = 5, message = "Duração mínima de 5 minutos") @jakarta.validation.constraints.Max(value = 240, message = "Duração máxima de 240 minutos") Integer slotDurationMin,
         @NotNull LocalTime horaInicioPadrao,
         @NotNull LocalTime horaFimPadrao,
         @NotNull @Valid List<RegraHorarioDTO> regras

@@ -1,3 +1,6 @@
+// Permite opacidade nas cores do tema (ex.: bg-cs-primary/20), que são variáveis CSS.
+const cor = (nome) => `color-mix(in srgb, var(${nome}) calc(<alpha-value> * 100%), transparent)`;
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -8,21 +11,22 @@ module.exports = {
     extend: {
       colors: {
         cs: {
-          bg: 'var(--cs-bg)',
-          'bg-elevated': 'var(--cs-bg-elevated)',
-          surface: 'var(--cs-surface)',
-          border: 'var(--cs-border)',
-          text: 'var(--cs-text)',
-          muted: 'var(--cs-text-muted)',
+          bg: cor('--cs-bg'),
+          'bg-elevated': cor('--cs-bg-elevated'),
+          surface: cor('--cs-surface'),
+          panel: cor('--cs-panel'),
+          border: cor('--cs-border'),
+          text: cor('--cs-text'),
+          muted: cor('--cs-text-muted'),
           primary: {
-            DEFAULT: 'var(--cs-primary)',
-            hover: 'var(--cs-primary-hover)',
-            active: 'var(--cs-primary-active)'
+            DEFAULT: cor('--cs-primary'),
+            hover: cor('--cs-primary-hover'),
+            active: cor('--cs-primary-active')
           },
-          success: 'var(--cs-success)',
-          warning: 'var(--cs-warning)',
-          danger: 'var(--cs-danger)',
-          info: 'var(--cs-info)'
+          success: cor('--cs-success'),
+          warning: cor('--cs-warning'),
+          danger: cor('--cs-danger'),
+          info: cor('--cs-info')
         }
       },
       borderRadius: {

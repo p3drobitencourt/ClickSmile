@@ -1,5 +1,6 @@
 package projetosSpringcom.example.ClickSmile.controller;
 
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -38,12 +39,12 @@ public class PacienteController {
     }
 
     @PostMapping
-    public ResponseEntity<PacienteResponseDTO> criarPaciente(@RequestBody PacienteRequestDTO dto) {
+    public ResponseEntity<PacienteResponseDTO> criarPaciente(@Valid @RequestBody PacienteRequestDTO dto) {
         return ResponseEntity.ok(recepcaoService.criarPaciente(dto));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<PacienteResponseDTO> atualizarPaciente(@PathVariable UUID id, @RequestBody PacienteRequestDTO dto) {
+    public ResponseEntity<PacienteResponseDTO> atualizarPaciente(@PathVariable UUID id, @Valid @RequestBody PacienteRequestDTO dto) {
         return ResponseEntity.ok(recepcaoService.atualizarPaciente(id, dto));
     }
 

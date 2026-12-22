@@ -1,5 +1,10 @@
 package projetosSpringcom.example.ClickSmile.service;
 
+import java.util.List;
+import org.springframework.security.access.AccessDeniedException;
+import projetosSpringcom.example.ClickSmile.domain.Perfil;
+import projetosSpringcom.example.ClickSmile.dto.AgendaResponseDTO;
+import projetosSpringcom.example.ClickSmile.security.Ator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,8 +24,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
-import projetosSpringcom.example.ClickSmile.repository.SessaoChatRepository;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,17 +44,12 @@ class AgendamentoServiceTest {
     @Mock
     private AgendaService agendaService;
 
-    @Mock
-    private SessaoChatRepository sessaoChatRepository;
-
-    @Mock
-    private SimpMessagingTemplate messagingTemplate;
 
     private AgendamentoService service;
 
     @BeforeEach
     void setUp() {
-        service = new AgendamentoService(agendamentoRepository, usuarioRepository, pacienteRepository, agendaService, sessaoChatRepository, messagingTemplate);
+        service = new AgendamentoService(agendamentoRepository, usuarioRepository, pacienteRepository, agendaService);
     }
 
     @Test
@@ -70,17 +68,18 @@ class AgendamentoServiceTest {
         dentista.setEspecialidade("Clínica Geral");
 
         when(agendaService.slotPermitido(eq(dentistaId), eq(inicio), eq(inicio.plusMinutes(30)))).thenReturn(true);
-        when(agendamentoRepository.findByDentistaAndInicioAtForUpdate(dentistaId, inicio)).thenReturn(Optional.empty());
+        when(agendaService.buscarPorDentista(dentistaId)).thenReturn(Optional.of(agenda(dentistaId)));
+        when(agendamentoRepository.findIdsConflitantes(dentistaId, inicio, inicio.plusMinutes(30))).thenReturn(List.of());
         when(pacienteRepository.findById(pacienteId)).thenReturn(Optional.of(paciente));
         when(usuarioRepository.findById(dentistaId)).thenReturn(Optional.of(dentista));
-        when(agendamentoRepository.save(any(Agendamento.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(agendamentoRepository.saveAndFlush(any(Agendamento.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         AgendamentoResponseDTO salvo = service.criar(dto);
 
         assertEquals(StatusAgendamento.CONFIRMADO, salvo.status());
         assertEquals(inicio.plusMinutes(30), salvo.fimAt());
         assertEquals(inicio, salvo.inicioAt());
-        verify(agendamentoRepository).save(any(Agendamento.class));
+        verify(agendamentoRepository).saveAndFlush(any(Agendamento.class));
     }
 
     @Test
@@ -89,6 +88,7 @@ class AgendamentoServiceTest {
         UUID dentistaId = UUID.randomUUID();
         OffsetDateTime inicio = OffsetDateTime.now(ZoneOffset.of("-03:00")).plusDays(2).withHour(11).withMinute(0).withSecond(0).withNano(0);
 
+        when(agendaService.buscarPorDentista(dentistaId)).thenReturn(Optional.of(agenda(dentistaId)));
         when(agendaService.slotPermitido(eq(dentistaId), eq(inicio), eq(inicio.plusMinutes(30)))).thenReturn(false);
 
         AgendamentoRequestDTO dto = new AgendamentoRequestDTO(pacienteId, dentistaId, inicio);
@@ -96,5 +96,36 @@ class AgendamentoServiceTest {
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> service.criar(dto));
         assertTrue(ex.getMessage().contains("Horário indisponível"));
         verifyNoInteractions(agendamentoRepository, pacienteRepository, usuarioRepository);
+    }
+
+    @Test
+    void criarDeveRecusarHorarioJaOcupado() {
+        UUID dentistaId = UUID.randomUUID();
+        OffsetDateTime inicio = OffsetDateTime.now(ZoneOffset.of("-03:00")).plusDays(2);
+        when(agendaService.buscarPorDentista(dentistaId)).thenReturn(Optional.of(agenda(dentistaId)));
+        when(agendaService.slotPermitido(any(), any(), any())).thenReturn(true);
+        when(agendamentoRepository.findIdsConflitantes(any(), any(), any())).thenReturn(List.of(UUID.randomUUID()));
+
+        assertThrows(AgendamentoConflictException.class,
+            () -> service.criar(new AgendamentoRequestDTO(UUID.randomUUID(), dentistaId, inicio)));
+    }
+
+    @Test
+    void cancelarDeveNegarPacienteQueNaoEDonoDaConsulta() {
+        Dentista dentista = new Dentista();
+        dentista.setId(UUID.randomUUID());
+        Agendamento consulta = new Agendamento();
+        consulta.setId(UUID.randomUUID());
+        consulta.setDentista(dentista);
+        consulta.setPaciente(new Paciente());
+        when(agendamentoRepository.findById(consulta.getId())).thenReturn(Optional.of(consulta));
+
+        assertThrows(AccessDeniedException.class,
+            () -> service.cancelar(consulta.getId(), new Ator(UUID.randomUUID(), Perfil.PACIENTE)));
+    }
+
+    private static AgendaResponseDTO agenda(UUID dentistaId) {
+        AgendaResponseDTO vazia = AgendaResponseDTO.empty(dentistaId);
+        return new AgendaResponseDTO(UUID.randomUUID(), dentistaId, vazia.timezone(), 30, vazia.horaInicioPadrao(), vazia.horaFimPadrao(), vazia.regras(), true);
     }
 }

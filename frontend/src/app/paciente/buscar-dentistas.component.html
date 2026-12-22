@@ -1,6 +1,238 @@
-<div class="bg-cs-bg text-cs-text min-h-screen p-6">
-<div *ngIf="hasError" class="bg-cs-surface border border-red-500 rounded-lg p-4 mb-6">
-<h3 class="text-red-500 mt-0">Falha de Conexão</h3>
-<p class="text-red-400">Ocorreu um erro ao carregar os dados. Verifique sua conexão e tente novamente.</p>
+<div class="bg-cs-bg text-cs-text p-4 lg:p-6 min-h-[calc(100dvh-var(--cs-topbar))]">
+  <header class="mb-6">
+    <h1 class="text-2xl font-bold m-0">Buscar Dentistas</h1>
+    <p class="text-cs-muted text-sm mt-1 mb-0">Escolha um profissional, veja os horários livres e agende na hora.</p>
+  </header>
+
+  <div *ngIf="hasError" role="alert" class="bg-cs-surface border border-cs-danger/50 rounded-lg p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h2 class="text-cs-danger text-lg font-bold m-0">Falha de conexão</h2>
+      <p class="text-cs-muted text-sm m-0">Não foi possível carregar os dentistas. Verifique sua internet e tente novamente.</p>
+    </div>
+    <button type="button" (click)="loadDentists()" class="bg-cs-primary hover:bg-cs-primary-hover text-white px-4 py-2 rounded-lg font-medium whitespace-nowrap">Tentar novamente</button>
+  </div>
+
+    <div class="flex flex-col gap-6 lg:h-[calc(100dvh-8.5rem)] relative">
+      <!-- UX de Localização -->
+      <div *ngIf="locationState === 'PROMPTING' || locationState === 'PENDING'" class="bg-cs-surface border border-cs-primary/30 p-4 rounded-lg flex flex-col md:flex-row justify-between items-center gap-4">
+        <div>
+          <h3 class="text-cs-text text-lg m-0 mb-1 flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-cs-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+            Localizar Dentistas Próximos
+          </h3>
+          <p class="text-cs-muted m-0 text-sm">Permita o acesso à localização para ver a distância exata e dentistas perto de você.</p>
+        </div>
+        <button (click)="requestLocation()" class="bg-cs-primary hover:bg-cs-primary-hover text-white px-4 py-2 rounded-lg font-medium border-none cursor-pointer whitespace-nowrap disabled:opacity-60" [disabled]="locationState === 'PENDING'">{{ locationState === 'PENDING' ? 'Localizando...' : 'Usar minha localização' }}</button>
+      </div>
+
+      <div *ngIf="locationState === 'DENIED'" class="bg-cs-danger/10 border border-cs-danger/40 p-4 rounded-lg flex flex-col md:flex-row justify-between items-center gap-4">
+        <div>
+          <h3 class="text-cs-danger text-lg m-0 mb-1">Não foi possível acessar sua localização</h3>
+          <p class="text-cs-muted m-0 text-sm">Mostrando resultados gerais. Para ver os dentistas próximos, precisamos da sua localização.</p>
+        </div>
+        <button (click)="requestLocation()" class="bg-cs-surface hover:bg-cs-bg-elevated text-cs-text border border-cs-border px-4 py-2 rounded-lg font-medium cursor-pointer whitespace-nowrap">Tentar novamente</button>
+      </div>
+
+      <div *ngIf="locationState === 'GRANTED'" class="bg-cs-success/10 border border-cs-success/30 p-3 rounded-lg flex items-center gap-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+        <span class="text-cs-success text-sm font-medium">Localização encontrada. Mostrando a distância até cada dentista.</span>
+      </div>
+
+      <!-- Barra de Filtros -->
+      <div class="bg-cs-surface border border-cs-border rounded-lg p-4 flex flex-wrap gap-4 items-end">
+        <div class="flex-1 min-w-[200px]">
+          <label for="filtro-nome" class="block text-xs text-cs-muted mb-1">Buscar por nome</label>
+          <input id="filtro-nome" type="search" [(ngModel)]="filters.nome" (ngModelChange)="applyFilters()" placeholder="Dr. João..." class="w-full bg-cs-bg border border-cs-border text-cs-text rounded p-2 focus:outline-none focus:ring-1 focus:ring-cs-primary">
+        </div>
+        <div class="flex-1 min-w-[150px]">
+          <label for="filtro-especialidade" class="block text-xs text-cs-muted mb-1">Especialidade</label>
+          <select id="filtro-especialidade" [(ngModel)]="filters.especialidade" (ngModelChange)="applyFilters()" class="w-full bg-cs-bg border border-cs-border text-cs-text rounded p-2 focus:outline-none focus:ring-1 focus:ring-cs-primary">
+            <option value="">Todas</option>
+            <option *ngFor="let spec of especialidades" [value]="spec">{{ spec }}</option>
+          </select>
+        </div>
+        <div class="flex-1 min-w-[150px]" *ngIf="locationState === 'GRANTED'">
+          <label for="filtro-distancia" class="block text-xs text-cs-muted mb-1">Distância: {{ filters.distanciaMax >= DISTANCIA_LIVRE ? 'qualquer' : 'até ' + filters.distanciaMax + ' km' }}</label>
+          <input id="filtro-distancia" type="range" [(ngModel)]="filters.distanciaMax" (ngModelChange)="applyFilters()" min="5" step="5" [max]="DISTANCIA_LIVRE" class="w-full accent-cs-primary cursor-pointer">
+        </div>
+        <div class="flex-1 min-w-[150px]">
+          <label for="filtro-ordem" class="block text-xs text-cs-muted mb-1">Ordenar por</label>
+          <select id="filtro-ordem" [(ngModel)]="sortOption" (ngModelChange)="applyFilters()" class="w-full bg-cs-bg border border-cs-border text-cs-text rounded p-2 focus:outline-none focus:ring-1 focus:ring-cs-primary">
+            <option value="nearest">Mais próximos</option>
+            <option value="name">Nome (A-Z)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Conteúdo (Lista + Mapa) -->
+      <div class="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
+        
+        <!-- Lista de Dentistas -->
+        <div class="w-full lg:w-[420px] flex flex-col lg:h-full min-h-0">
+          <div class="flex justify-between items-center mb-3">
+            <h2 class="text-lg font-bold m-0 text-cs-text">{{ filteredDentists.length }} {{ filteredDentists.length === 1 ? 'dentista encontrado' : 'dentistas encontrados' }}</h2>
+            <span class="animate-spin h-4 w-4 border-2 border-cs-primary border-t-transparent rounded-full" *ngIf="isLoadingDentists"></span>
+          </div>
+
+          @if (!isLoadingDentists) {
+            <div class="flex-1 overflow-y-auto pr-2 space-y-4" *ngIf="filteredDentists.length > 0">
+              <!-- Cards Redesenhados -->
+              <div *ngFor="let dentist of filteredDentists" 
+                   class="bg-cs-surface text-cs-text hover:bg-cs-bg-elevated transition-colors border border-cs-border rounded-xl shadow-sm p-5 relative overflow-hidden"
+                   [class.border-cs-primary]="selectedDentist?.id === dentist.id"
+                   [class.ring-2]="hoveredDentistaId() === dentist.id"
+                   [class.ring-cs-primary]="hoveredDentistaId() === dentist.id"
+                   (mouseenter)="hoveredDentistaId.set(dentist.id)"
+                   (mouseleave)="hoveredDentistaId.set(null)">
+                
+                <div class="absolute top-0 left-0 w-1 h-full" [style.background]="dentist.color || '#38bdf8'"></div>
+
+                <div class="flex items-start gap-4 mb-4">
+                  <div class="w-14 h-14 rounded-full flex items-center justify-center text-white font-bold text-xl shadow-md shrink-0" [style.background]="dentist.color || '#38bdf8'">
+                    {{ initials(dentist.nome) }}
+                  </div>
+                  <div class="flex-1 min-w-0 pt-1">
+                    <h3 class="m-0 text-cs-text text-lg font-bold truncate">Dr(a). {{ dentist.nome }}</h3>
+                    <p class="m-0 text-cs-primary text-sm font-medium">{{ dentist.especialidade }}</p>
+                    <p *ngIf="dentist.clinicaNome" class="m-0 text-cs-muted text-xs truncate">{{ dentist.clinicaNome }}<span *ngIf="!daMinhaClinica(dentist)"> · outra clínica</span></p>
+                    
+                    <div class="flex items-center gap-3 mt-2 text-xs text-cs-muted">
+                      <span class="flex items-center gap-1" *ngIf="dentist.distanciaKm != null">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd" /></svg>
+                        {{ dentist.distanciaKm | number:'1.1-1' }} km
+                      </span>
+                      <span class="flex items-center gap-1" [ngClass]="dentist.slots?.length ? 'text-cs-success' : 'text-cs-muted'">
+                        <span class="w-2 h-2 rounded-full bg-current"></span>
+                        {{ dentist.slots?.length ? 'Com horários livres' : 'Sem horários no momento' }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid gap-2 mt-4" [class.grid-cols-2]="daMinhaClinica(dentist)">
+                  <button type="button" class="py-2 bg-cs-bg border border-cs-border hover:bg-cs-bg-elevated text-cs-text rounded-lg text-sm font-medium transition-colors" (click)="selectDentist(dentist)">
+                    Ver Detalhes
+                  </button>
+                  <button type="button" *ngIf="daMinhaClinica(dentist)" [disabled]="abrindoChat" class="py-2 bg-cs-primary hover:bg-cs-primary-hover text-white rounded-lg text-sm font-medium border-none transition-colors disabled:opacity-60" (click)="iniciarChat(dentist)">
+                    Conversar
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div *ngIf="filteredDentists.length === 0 && !hasError" class="flex-1 flex flex-col items-center justify-center text-center p-8 bg-cs-surface rounded-xl border border-cs-border">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 text-cs-muted mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <h3 class="text-cs-text text-lg m-0 mb-2">Nenhum dentista encontrado.</h3>
+              <p class="text-cs-muted text-sm m-0 mb-4">Tente outro nome, especialidade ou distância.</p>
+              <button type="button" (click)="limparFiltros()" class="px-4 py-2 rounded-lg border border-cs-border bg-cs-bg text-cs-text text-sm font-medium">Limpar filtros</button>
+            </div>
+          } @else {
+            <div class="flex-1 overflow-y-auto pr-2 space-y-4">
+              <app-skeleton-card></app-skeleton-card>
+              <app-skeleton-card></app-skeleton-card>
+            </div>
+          }
+        </div>
+
+        <!-- Mapa -->
+        <div class="flex-1 min-h-[260px] lg:h-full bg-cs-surface border border-cs-border rounded-xl overflow-hidden relative">
+          <div id="dentist-map" class="absolute inset-0 z-0 w-full h-full"></div>
+          
+          <div class="absolute bottom-4 left-4 z-10 bg-black/70 text-white text-xs px-3 py-2 rounded-lg backdrop-blur-sm pointer-events-none">
+            Áreas coloridas têm mais dentistas.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal/Painel Lateral de Detalhes -->
+    <div *ngIf="selectedDentist" class="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm transition-opacity" (click)="fecharDetalhes()">
+      <div class="w-full max-w-md h-full bg-cs-panel border-l border-cs-border shadow-2xl flex flex-col translate-x-0 transition-transform" role="dialog" aria-modal="true" aria-labelledby="detalhe-nome" (click)="$event.stopPropagation()">
+        
+        <!-- Cabeçalho do Detalhe -->
+        <div class="p-6 border-b border-cs-border bg-cs-bg-elevated relative">
+          <button type="button" (click)="fecharDetalhes()" aria-label="Fechar detalhes" class="absolute top-4 right-4 text-cs-muted hover:text-cs-text bg-transparent border-none cursor-pointer">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+          
+          <div class="flex flex-col items-center mt-4">
+            <div class="w-24 h-24 rounded-full flex items-center justify-center text-white font-bold text-3xl shadow-lg mb-4" [style.background]="selectedDentist.color || '#38bdf8'">
+              {{ initials(selectedDentist.nome) }}
+            </div>
+            <h2 id="detalhe-nome" class="text-2xl font-bold text-cs-text m-0 mb-1 text-center">Dr(a). {{ selectedDentist.nome }}</h2>
+            <p class="text-cs-primary font-medium m-0">{{ selectedDentist.especialidade }}</p>
+            <p class="text-cs-muted text-sm m-0 mt-1">{{ selectedDentist.clinicaNome }} · CRO {{ selectedDentist.cro }}</p>
+            
+            <div class="flex items-center gap-4 mt-4 text-sm text-cs-muted">
+              <span *ngIf="selectedDentist.distanciaKm" class="flex items-center gap-1 bg-cs-bg px-3 py-1 rounded-full">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-cs-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                {{ selectedDentist.distanciaKm | number:'1.1-1' }} km
+              </span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 mt-6 [&>*:only-child]:col-span-2">
+            <button type="button" *ngIf="daMinhaClinica(selectedDentist)" [disabled]="abrindoChat" class="py-2.5 bg-cs-primary hover:bg-cs-primary-hover text-white rounded-lg font-medium border-none cursor-pointer flex items-center justify-center gap-2" (click)="iniciarChat(selectedDentist)">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+              Iniciar Chat
+            </button>
+            <a *ngIf="selectedDentist.latitude && selectedDentist.longitude"
+               [href]="'https://maps.google.com/?q=' + selectedDentist.latitude + ',' + selectedDentist.longitude"
+               target="_blank" rel="noopener"
+               class="py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-medium border-none cursor-pointer flex items-center justify-center gap-2 no-underline">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+              Como Chegar
+            </a>
+          </div>
+        </div>
+
+        <!-- Agenda do Dentista -->
+        <div class="flex-1 overflow-y-auto p-6 bg-cs-bg">
+          <div class="flex justify-between items-center mb-6">
+            <h3 class="text-lg font-bold m-0 text-cs-text">Horários disponíveis</h3>
+            <span class="animate-spin h-5 w-5 border-2 border-cs-primary border-t-transparent rounded-full" *ngIf="isLoadingSlots"></span>
+          </div>
+
+          <p *ngIf="!daMinhaClinica(selectedDentist)" class="mb-4 p-3 rounded-lg border border-cs-warning/40 bg-cs-warning/10 text-sm text-cs-text">
+            Este dentista atende em outra clínica. Para agendar com ele, crie um cadastro de paciente nessa clínica.
+          </p>
+
+          <div class="space-y-4" *ngIf="groupedSchedule.length > 0; else noSlotsBusca">
+            <div class="border border-cs-border rounded-xl bg-cs-surface overflow-hidden" *ngFor="let day of groupedSchedule">
+              <div class="bg-cs-bg-elevated p-3 border-b border-cs-border flex justify-between items-center">
+                <span class="text-sm font-semibold text-cs-text first-letter:uppercase">{{ day.weekday }}, {{ day.dayAndMonth }}</span>
+              </div>
+              <div class="p-4 grid grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  *ngFor="let slot of day.slots"
+                  (click)="slotEscolhido = slot.start"
+                  [disabled]="!daMinhaClinica(selectedDentist) || !!reservingSlotIso"
+                  [attr.aria-pressed]="slotEscolhido === slot.start"
+                  [ngClass]="slotEscolhido === slot.start ? 'bg-cs-primary text-white border-cs-primary' : 'bg-cs-bg text-cs-text border-cs-border enabled:hover:border-cs-primary'"
+                  class="py-2 text-sm rounded border disabled:opacity-60 disabled:cursor-not-allowed transition-colors font-medium">
+                  {{ slot.start | date:'HH:mm' }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <ng-template #noSlotsBusca>
+            <div class="flex flex-col items-center justify-center p-8 text-center" *ngIf="!isLoadingSlots">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-12 h-12 text-cs-muted mb-4"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <h4 class="text-lg text-cs-text font-bold m-0 mb-2">Sem horários livres</h4>
+              <p class="text-cs-muted text-sm m-0">Este dentista não tem horários nos próximos dias. Tente conversar pelo chat.</p>
+            </div>
+          </ng-template>
+        </div>
+
+        <div *ngIf="slotEscolhido" class="p-4 border-t border-cs-border bg-cs-panel">
+          <p class="m-0 mb-3 text-sm text-cs-text">Agendar para <strong>{{ slotEscolhido | date:"EEEE, dd/MM 'às' HH:mm" }}</strong>?</p>
+          <button type="button" (click)="bookSlot()" [disabled]="!!reservingSlotIso" class="w-full py-3 rounded-lg bg-cs-primary hover:bg-cs-primary-hover text-white font-semibold disabled:opacity-60">
+            {{ reservingSlotIso ? 'Agendando...' : 'Confirmar consulta' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
 </div>
-</div>

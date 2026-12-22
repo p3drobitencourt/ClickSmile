@@ -104,6 +104,11 @@ public class AuthService {
             var tokenEntity = optToken.get();
             var usuario = tokenEntity.getUsuario();
             
+            if (tokenEntity.isRevoked() || tokenEntity.getExpiresAt().isBefore(java.time.Instant.now())
+                    || !"ACTIVE".equals(usuario.getStatus())) {
+                throw new IllegalArgumentException("Sessão encerrada");
+            }
+
             // Atomically revoke old token and create new one
             refreshTokenService.revokeToken(tokenEntity);
             String access = jwtService.createAccessToken(usuario);

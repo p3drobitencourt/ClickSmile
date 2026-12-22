@@ -42,13 +42,12 @@ public class RecepcaoService {
     public List<PacienteResponseDTO> listarPacientesDaClinica() {
         return pacienteRepository.findAll().stream()
             .map(p -> {
-                String email = null;
-                String telefone = null;
+                // Paciente cadastrado no balcão não tem usuário: usa o contato do próprio cadastro.
+                String email = p.getEmail();
+                String telefone = p.getTelefone();
                 if (p.getPacienteUsuario() != null) {
                     email = p.getPacienteUsuario().getEmail();
-                    if (p.getPacienteUsuario() instanceof PacienteUsuario) {
-                        telefone = ((PacienteUsuario) p.getPacienteUsuario()).getTelefone();
-                    }
+                    telefone = p.getPacienteUsuario().getTelefone();
                 }
                 return new PacienteResponseDTO(p.getId(), p.getNome(), email, telefone);
             })
@@ -59,9 +58,9 @@ public class RecepcaoService {
     public PacienteResponseDTO criarPaciente(PacienteRequestDTO dto) {
         Paciente p = new Paciente();
         p.setNome(dto.getNome());
-        p.setEmail(dto.getEmail());
-        p.setTelefone(dto.getTelefone());
-        p.setDocumento(dto.getCpf());
+        p.setEmail(vazioParaNulo(dto.getEmail()));
+        p.setTelefone(vazioParaNulo(dto.getTelefone()));
+        p.setDocumento(vazioParaNulo(dto.getCpf()));
         p.setDataNascimento(dto.getDataNascimento());
         p.setStatus("ACTIVE");
         p.setCreatedAt(OffsetDateTime.now());
@@ -76,9 +75,9 @@ public class RecepcaoService {
             .orElseThrow(() -> new IllegalArgumentException("Paciente não encontrado"));
             
         p.setNome(dto.getNome());
-        p.setEmail(dto.getEmail());
-        p.setTelefone(dto.getTelefone());
-        p.setDocumento(dto.getCpf());
+        p.setEmail(vazioParaNulo(dto.getEmail()));
+        p.setTelefone(vazioParaNulo(dto.getTelefone()));
+        p.setDocumento(vazioParaNulo(dto.getCpf()));
         p.setDataNascimento(dto.getDataNascimento());
         
         p = pacienteRepository.save(p);
@@ -124,7 +123,8 @@ public class RecepcaoService {
                         a.getInicioAt(),
                         a.getFimAt(),
                         a.getStatus(),
-                        null // observacoes
+                        null, // observacoes
+                        a.getPaciente().getPacienteUsuario() != null ? a.getPaciente().getPacienteUsuario().getId() : null
                 ))
                 .collect(Collectors.groupingBy(AgendamentoResponseDTO::dentistaId));
 
@@ -132,5 +132,9 @@ public class RecepcaoService {
             List<AgendamentoResponseDTO> agendaDentista = agrupados.getOrDefault(dentista.getId(), java.util.Collections.emptyList());
             return new AgendaDiaDentistaDTO(dentista.getId(), dentista.getNome(), agendaDentista);
         }).toList();
+    }
+
+    private static String vazioParaNulo(String valor) {
+        return valor == null || valor.isBlank() ? null : valor.trim();
     }
 }

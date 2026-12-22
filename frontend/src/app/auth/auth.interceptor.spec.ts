@@ -1,68 +1,50 @@
+import { HttpErrorResponse, HttpHandlerFn, HttpRequest, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { HttpInterceptorFn, HttpRequest, HttpHandlerFn, HttpEvent, HttpResponse, HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom, of, throwError } from 'rxjs';
+import { vi } from 'vitest';
 import { authInterceptor } from './auth.interceptor';
 import { AuthService } from './auth.service';
-import { ToastService } from '../shared/toast.service';
-import { of, throwError, Observable } from 'rxjs';
-import { Router } from '@angular/router';
-import { vi } from 'vitest';
 
 describe('authInterceptor', () => {
-  let authServiceSpy: any;
-  let routerSpy: any;
-  let toastServiceSpy: any;
+  let auth: { getAccessToken: ReturnType<typeof vi.fn>; refreshOnce: ReturnType<typeof vi.fn> };
+  const enviar = (url: string, next: HttpHandlerFn) =>
+    TestBed.runInInjectionContext(() => firstValueFrom(authInterceptor(new HttpRequest('GET', url), next)));
 
   beforeEach(() => {
-    authServiceSpy = {
-      getAccessToken: vi.fn(),
-      refresh: vi.fn()
-    };
-    routerSpy = { navigate: vi.fn() };
-    toastServiceSpy = { show: vi.fn() };
-
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: AuthService, useValue: authServiceSpy },
-        { provide: Router, useValue: routerSpy },
-        { provide: ToastService, useValue: toastServiceSpy }
-      ]
-    });
+    auth = { getAccessToken: vi.fn().mockReturnValue('velho'), refreshOnce: vi.fn() };
+    TestBed.configureTestingModule({ providers: [{ provide: AuthService, useValue: auth }] });
   });
 
-  it('should add Authorization header if token exists', (done) => {
-    authServiceSpy.getAccessToken.mockReturnValue('mock-token');
-
-    const next: HttpHandlerFn = (req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> => {
-      expect(req.headers.get('Authorization')).toBe('Bearer mock-token');
-      return of(new HttpResponse({ status: 200 }));
-    };
-
-    const req = new HttpRequest('GET', '/api/test');
-    TestBed.runInInjectionContext(() => {
-      authInterceptor(req, next).subscribe(() => done());
-    });
+  it('envia o token para a nossa API', async () => {
+    const next = vi.fn((_: HttpRequest<unknown>) => of(new HttpResponse({ status: 200 })));
+    await enviar('/api/test', next);
+    expect(next.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer velho');
   });
 
-  it('should handle 409 conflict error', (done) => {
-    authServiceSpy.getAccessToken.mockReturnValue(null);
+  it('não envia o token para serviços de terceiros', async () => {
+    const next = vi.fn((_: HttpRequest<unknown>) => of(new HttpResponse({ status: 200 })));
+    await enviar('https://viacep.com.br/ws/01001000/json/', next);
+    expect(next.mock.calls[0][0].headers.has('Authorization')).toBe(false);
+  });
 
-    const next: HttpHandlerFn = (req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> => {
-      return throwError(() => new HttpErrorResponse({ status: 409 }));
-    };
+  it('renova a sessão no 401 e repete a chamada com o token novo', async () => {
+    auth.refreshOnce.mockImplementation(async () => auth.getAccessToken.mockReturnValue('novo'));
+    const next = vi.fn((req: HttpRequest<unknown>) =>
+      req.headers.get('Authorization') === 'Bearer novo'
+        ? of(new HttpResponse({ status: 200 }))
+        : throwError(() => new HttpErrorResponse({ status: 401 })));
+    await enviar('/api/test', next);
+    expect(next).toHaveBeenCalledTimes(2);
+    expect(auth.refreshOnce).toHaveBeenCalledTimes(1);
+  });
 
-    const req = new HttpRequest('GET', '/api/test');
-    TestBed.runInInjectionContext(() => {
-      authInterceptor(req, next).subscribe({
-        error: (err) => {
-          expect(toastServiceSpy.show).toHaveBeenCalledWith(
-            'Este horário acabou de ser reservado por outra pessoa. Por favor, escolha outro.',
-            'Conflito de Agendamento',
-            'warning'
-          );
-          done();
-        }
-      });
-    });
+  it('devolve o 401 original quando a renovação falha', async () => {
+    auth.refreshOnce.mockRejectedValue(new Error('sem sessão'));
+    await expect(enviar('/api/test', () => throwError(() => new HttpErrorResponse({ status: 401 })))).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('não tenta renovar a sessão em outros erros', async () => {
+    await expect(enviar('/api/test', () => throwError(() => new HttpErrorResponse({ status: 409 })))).rejects.toMatchObject({ status: 409 });
+    expect(auth.refreshOnce).not.toHaveBeenCalled();
   });
 });
-

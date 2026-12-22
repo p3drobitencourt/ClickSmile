@@ -42,7 +42,7 @@ export const pacienteGuard: CanActivateFn = async () => {
   }
 
   const profile = await auth.getProfile();
-  return profile?.perfil === 'PACIENTE' ? true : goLogin(router);
+  return profile?.perfil === 'PACIENTE' ? true : goHome(router, profile?.perfil);
 };
 
 export const dentistaGuard: CanActivateFn = async () => {
@@ -54,7 +54,7 @@ export const dentistaGuard: CanActivateFn = async () => {
   }
 
   const profile = await auth.getProfile();
-  return profile?.perfil === 'DENTISTA' ? true : goLogin(router);
+  return profile?.perfil === 'DENTISTA' ? true : goHome(router, profile?.perfil);
 };
 
 export const recepcaoGuard: CanActivateFn = async () => {
@@ -66,7 +66,7 @@ export const recepcaoGuard: CanActivateFn = async () => {
   }
 
   const profile = await auth.getProfile();
-  return profile?.perfil === 'RECEPCAO' ? true : goLogin(router);
+  return profile?.perfil === 'RECEPCAO' ? true : goHome(router, profile?.perfil);
 };
 
 export const adminGuard: CanActivateFn = async () => {
@@ -78,7 +78,7 @@ export const adminGuard: CanActivateFn = async () => {
   }
 
   const profile = await auth.getProfile();
-  return profile?.perfil === 'TENANT_ADMIN' ? true : goLogin(router);
+  return profile?.perfil === 'TENANT_ADMIN' ? true : goHome(router, profile?.perfil);
 };
 
 export const homeGuard: CanActivateFn = async () => {

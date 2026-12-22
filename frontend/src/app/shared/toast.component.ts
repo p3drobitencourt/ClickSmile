@@ -20,9 +20,9 @@ import { ToastService } from './toast.service';
   styles: [`
     .toast-stack {
       position: fixed;
-      top: 20px;
-      right: 20px;
-      z-index: 60;
+      top: calc(var(--cs-topbar) + 16px);
+      right: 16px;
+      z-index: 100;
       display: grid;
       gap: 12px;
       max-width: min(92vw, 420px);
@@ -58,8 +58,9 @@ import { ToastService } from './toast.service';
       border: 0;
       background: transparent;
       color: inherit;
-      cursor: pointer;
-      font-size: 1.1rem;
+      min-width: 32px;
+      min-height: 32px;
+      font-size: 1.3rem;
       line-height: 1;
       opacity: 0.8;
     }

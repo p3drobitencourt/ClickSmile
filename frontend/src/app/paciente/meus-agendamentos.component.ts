@@ -1,96 +1,101 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject, DestroyRef, Output, EventEmitter, ChangeDetectorRef } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import { finalize } from 'rxjs/operators';
 import { AuthService } from '../auth/auth.service';
 import { AgendamentoService } from '../services/agendamento';
 import { AgendamentoResumo } from '../services/agendamento.models';
+import { ChatService } from '../services/chat.service';
+import { rotulo } from '../shared/data';
 import { ToastService } from '../shared/toast.service';
 
 @Component({
   selector: 'app-meus-agendamentos',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink],
   templateUrl: './meus-agendamentos.component.html',
-  styleUrl: './meus-agendamentos.component.scss',
 })
 export class MeusAgendamentosComponent implements OnInit {
-  @Output() abrirChat = new EventEmitter<string>();
-  
-  agendamentos: AgendamentoResumo[] = [];
+  proximas: AgendamentoResumo[] = [];
+  historico: AgendamentoResumo[] = [];
   loading = true;
+  erro = false;
+  abrindoChat = false;
 
-  showCancelModal = false;
-  selectedCancelId: number | string | null = null;
+  paraCancelar: AgendamentoResumo | null = null;
   cancelLoading = false;
 
   private toast = inject(ToastService);
-
-  constructor(
-    private auth: AuthService,
-    private agendamentoService: AgendamentoService,
-    private cdr: ChangeDetectorRef
-  ) {}
-
+  private auth = inject(AuthService);
+  private agendamentoService = inject(AgendamentoService);
+  private chat = inject(ChatService);
+  private router = inject(Router);
   private destroyRef = inject(DestroyRef);
 
   ngOnInit(): void {
-    const userId = this.auth.getSubject();
-    if (userId) {
-      this.loadAgendamentos(userId);
-    } else {
-      this.loading = false;
-    }
+    this.carregar();
+    this.chat.conectar();
+    this.chat.agendaAlterada$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.carregar());
   }
 
-  private loadAgendamentos(userId: string) {
+  carregar(): void {
+    const userId = this.auth.getSubject();
+    if (!userId) return;
+    this.erro = false;
     this.agendamentoService.listarPorPaciente(userId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.loading = false)))
       .subscribe({
         next: (data) => {
-          this.agendamentos = data.sort((a, b) => new Date(a.inicioAt).getTime() - new Date(b.inicioAt).getTime());
-          this.loading = false;
-          this.cdr.detectChanges();
+          const tempo = (a: AgendamentoResumo) => new Date(a.inicioAt).getTime();
+          this.proximas = data.filter((a) => this.futura(a)).sort((a, b) => tempo(a) - tempo(b));
+          this.historico = data.filter((a) => !this.futura(a)).sort((a, b) => tempo(b) - tempo(a));
         },
-        error: () => {
-          this.loading = false;
-          this.cdr.detectChanges();
-        }
+        error: () => (this.erro = true),
       });
   }
 
-  iniciarChat(dentistaId?: string) {
-    if (dentistaId) {
-      this.abrirChat.emit(dentistaId);
+  futura(a: AgendamentoResumo): boolean {
+    return a.status !== 'CANCELADO' && new Date(a.inicioAt).getTime() > Date.now();
+  }
+
+  situacao(a: AgendamentoResumo): string {
+    return a.status !== 'CANCELADO' && !this.futura(a) ? 'Realizada' : rotulo(a.status);
+  }
+
+  iniciarChat(dentistaId?: string | number): void {
+    const userId = this.auth.getSubject();
+    if (!dentistaId || !userId || this.abrindoChat) return;
+    this.abrindoChat = true;
+    this.chat.solicitarChat(userId, String(dentistaId))
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.abrindoChat = false)))
+      .subscribe({
+        next: (sala) => void this.router.navigate(['/paciente/chat'], { queryParams: { sala: sala.id } }),
+        error: () => undefined, // o interceptor já avisou
+      });
+  }
+
+  @HostListener('document:keydown.escape')
+  fecharModal(): void {
+    if (!this.cancelLoading) {
+      this.paraCancelar = null;
     }
   }
 
-  confirmCancel(id: number | string) {
-    this.selectedCancelId = id;
-    this.showCancelModal = true;
-  }
-
-  closeModal() {
-    this.showCancelModal = false;
-    this.selectedCancelId = null;
-  }
-
-  executeCancel() {
-    if (!this.selectedCancelId) return;
+  cancelar(): void {
+    if (!this.paraCancelar) return;
     this.cancelLoading = true;
-    
-    this.agendamentoService.cancelar(this.selectedCancelId as string).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-         const item = this.agendamentos.find(a => a.id === this.selectedCancelId);
-         if (item) item.status = 'CANCELADO';
-         this.toast.show('Agendamento cancelado com sucesso.', 'success');
-         this.cancelLoading = false;
-         this.closeModal();
-      },
-      error: () => {
-         this.toast.show('Erro ao cancelar agendamento.', 'error');
-         this.cancelLoading = false;
-         this.closeModal();
-      }
-    });
+    this.agendamentoService.cancelar(String(this.paraCancelar.id))
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
+        this.cancelLoading = false;
+        this.paraCancelar = null;
+      }))
+      .subscribe({
+        next: () => {
+          this.toast.show('O horário foi liberado.', 'Consulta cancelada', 'success');
+          this.carregar();
+        },
+        error: () => undefined,
+      });
   }
 }

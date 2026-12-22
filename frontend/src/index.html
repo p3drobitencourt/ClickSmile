@@ -1,14 +1,41 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <title>ClickSmileWeb</title>
+  <title>ClickSmile</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ClickSmile: encontre dentistas, agende consultas e converse com a clínica em um só lugar.">
+  <meta name="theme-color" content="#0ea5e9">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
-  <script async src="https://maps.googleapis.com/maps/api/js?key=YOUR_API_KEY_HERE"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap">
+  <script>
+    // Antes da primeira pintura, para a tela não piscar no tema errado.
+    try {
+      var tema = localStorage.getItem('clicksmile-theme');
+      if (tema ? tema === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch (e) {}
+  </script>
+  <style>
+    .cs-splash { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; font-family: "Space Grotesk", system-ui, sans-serif; }
+    .cs-splash strong { font-size: 1.6rem; letter-spacing: -0.02em; }
+    .cs-splash i { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(14, 165, 233, 0.25); border-top-color: #0ea5e9; animation: cs-gira 0.8s linear infinite; }
+    .cs-splash p { margin: 0; max-width: 34ch; opacity: 0; animation: cs-aparece 0.4s ease 5s forwards; }
+    @keyframes cs-gira { to { transform: rotate(360deg); } }
+    @keyframes cs-aparece { to { opacity: 0.75; } }
+  </style>
 </head>
 <body>
-  <app-root></app-root>
+  <app-root>
+    <div class="cs-splash" role="status">
+      <strong>ClickSmile</strong>
+      <i aria-hidden="true"></i>
+      <p>O servidor está iniciando. Isso pode levar até um minuto.</p>
+    </div>
+  </app-root>
 </body>
 </html>

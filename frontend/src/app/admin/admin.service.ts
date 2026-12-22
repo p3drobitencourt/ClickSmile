@@ -21,6 +21,15 @@ export interface AdminUsuario {
   status: string;
 }
 
+export interface NovoMembro {
+  nome: string;
+  email: string;
+  senha: string;
+  perfil: 'RECEPCAO' | 'DENTISTA';
+  cro?: string;
+  especialidade?: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AdminService {
   private http = inject(HttpClient);
@@ -40,6 +49,10 @@ export class AdminService {
   getUsuarios(): Observable<AdminUsuario[]> {
     const url = this.runtime.api('/api/admin/usuarios');
     return this.http.get<AdminUsuario[]>(url);
+  }
+
+  criarMembro(membro: NovoMembro): Observable<AdminUsuario> {
+    return this.http.post<AdminUsuario>(this.runtime.api('/api/admin/usuarios'), membro);
   }
 
   toggleUserStatus(userId: string, newStatus: string): Observable<any> {

@@ -10,6 +10,7 @@ export interface LoginResponse {
 
 export interface UserProfile {
   id: string;
+  nome?: string;
   email: string;
   perfil: string;
   tenantId: string;
@@ -51,22 +52,37 @@ export class AuthService {
 
   logout() {
     this.clearSession();
-    return firstValueFrom(this.http.post(`${this.api}/logout`, {}, { withCredentials: true }));
+    // Sem isso o cookie continua válido e a próxima visita entra sozinha na conta.
+    return firstValueFrom(this.http.post(`${this.api}/logout`, {}, { withCredentials: true })).catch(() => null);
   }
 
   getAccessToken() {
     return this.accessToken;
   }
 
-  getSubject() {
-    if (!this.accessToken) {
-      return null;
-    }
+  getSubject(): string | null {
+    const sub = this.claims()?.['sub'];
+    return typeof sub === 'string' ? sub : null;
+  }
 
+  getTenantId(): string | null {
+    const tenant = this.claims()?.['tenantId'];
+    return typeof tenant === 'string' ? tenant : null;
+  }
+
+  /** Token com pelo menos 30 segundos de validade, renovando a sessão se preciso. */
+  async getValidToken(): Promise<string | null> {
+    const exp = Number(this.claims()?.['exp'] ?? 0) * 1000;
+    if (this.accessToken && exp - Date.now() < 30000) {
+      await this.refreshOnce().catch(() => null);
+    }
+    return this.accessToken;
+  }
+
+  private claims(): Record<string, unknown> | null {
     try {
-      const payloadPart = this.accessToken.split('.')[1];
-      const payload = JSON.parse(atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/')));
-      return typeof payload.sub === 'string' ? payload.sub : null;
+      const payload = this.accessToken!.split('.')[1];
+      return JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
     } catch {
       return null;
     }
@@ -97,15 +113,20 @@ export class AuthService {
   }
 
   bootstrapSession() {
-    this.role = localStorage.getItem('clicksmile.role');
-    this.email = localStorage.getItem('clicksmile.email');
+    // Quem nunca entrou neste navegador vai direto para o login, sem esperar o servidor.
+    if (!localStorage.getItem('clicksmile.role')) {
+      return Promise.resolve();
+    }
 
     // A refresh token is the source of truth for the session.
     // The auth interceptor intentionally does not retry auth endpoints,
     // so a missing/expired cookie fails silently here instead of showing
     // a misleading "session expired" toast on the login page.
-    return this.refreshOnce().catch(() => {
-      this.clearSession();
+    return this.refreshOnce().then(() => undefined).catch((err: { status?: number }) => {
+      // Servidor fora do ar não é sessão inválida: mantém a marca para tentar de novo depois.
+      if (err?.status === 401) {
+        this.clearSession();
+      }
     });
   }
 

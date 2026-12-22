@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 
-// Environment variable expected from Vercel: BACKEND_URL
-const backendUrl = process.env.BACKEND_URL || 'http://localhost:8080';
+// BACKEND_URL (opcional na Vercel): endereço público do backend, usado pelo WebSocket.
+const backendUrl = process.env.BACKEND_URL || 'https://clicksmile-backend.onrender.com';
 
 const out = {
   backendUrl,
