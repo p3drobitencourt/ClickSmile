@@ -27,6 +27,49 @@ jobs:
       working-directory: ./backend
       run: ./gradlew build
 
+  # Testes de integração (*IT): sobem um PostgreSQL descartável com Testcontainers.
+  # Não usam credenciais nem acessam produção.
+  test-integration:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+    - name: Set up JDK 21
+      uses: actions/setup-java@v5
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v6
+    - name: Run integration tests
+      working-directory: ./backend
+      run: |
+        chmod +x gradlew
+        ./gradlew test integrationTest --continue
+    - name: Test summary
+      if: always()
+      working-directory: ./backend/build/test-results
+      run: |
+        python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+        import glob, xml.etree.ElementTree as ET
+        for suite in ("test", "integrationTest"):
+            total = fail = skip = 0
+            broken = []
+            for path in sorted(glob.glob(f"{suite}/*.xml")):
+                root = ET.parse(path).getroot()
+                total += int(root.get("tests"))
+                skip += int(root.get("skipped"))
+                fail += int(root.get("failures")) + int(root.get("errors"))
+                for case in root.iter("testcase"):
+                    problem = case.find("failure")
+                    if problem is None:
+                        problem = case.find("error")
+                    if problem is not None:
+                        name = case.get("classname").split(".")[-1] + "." + case.get("name")
+                        broken.append(f"- {name}: {(problem.get('message') or '')[:200]!r}")
+            print(f"**{suite}**: {total} testes, {total - fail - skip} passaram, {fail} falharam, {skip} ignorados")
+            print("\n".join(broken))
+        PY
+
   test-frontend:
     runs-on: ubuntu-latest
     steps:

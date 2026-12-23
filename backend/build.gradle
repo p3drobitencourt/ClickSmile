@@ -13,6 +13,9 @@ java {
 	}
 }
 
+// O BOM do Spring Boot 3.2.5 fixa o Testcontainers em 1.19.x, incompatível com o Docker 29.
+ext['testcontainers.version'] = '1.21.4'
+
 repositories {
 	mavenCentral()
 }
@@ -42,8 +45,8 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testImplementation 'org.springframework.security:spring-security-test'
 	// Testcontainers for integration tests
-	testImplementation 'org.testcontainers:junit-jupiter:1.19.0'
-	testImplementation 'org.testcontainers:postgresql:1.19.0'
+	testImplementation 'org.testcontainers:junit-jupiter'
+	testImplementation 'org.testcontainers:postgresql'
 	testCompileOnly 'org.projectlombok:lombok'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	testAnnotationProcessor 'org.projectlombok:lombok'
