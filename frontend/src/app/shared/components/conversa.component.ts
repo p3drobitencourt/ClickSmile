@@ -156,6 +156,7 @@ export class ConversaComponent implements OnChanges, OnDestroy {
     this.sub = this.chat.mensagensDaSala(this.sessao.id).subscribe({
       next: (mensagens) => {
         const chegouNova = mensagens.length !== this.mensagens.length;
+        if (!this.carregando) this.retirarEntregues(mensagens);
         this.mensagens = mensagens;
         this.ultimaLidaId = mensagens.filter((m) => m.mine && !m.isSystem && !m.isInvite && m.lidaEm).at(-1)?.id ?? '';
         this.carregando = false;
@@ -224,6 +225,15 @@ export class ConversaComponent implements OnChanges, OnDestroy {
     const agora = new Date().toISOString();
     this.mensagens = this.mensagens.map((m) => (m.mine || m.lidaEm ? m : { ...m, lidaEm: agora }));
     this.chat.marcarLida(this.sessao.id).subscribe({ error: () => undefined });
+  }
+
+  /** O tempo real pode chegar antes da resposta do envio: sem isto, a mensagem aparece duas vezes nesse intervalo. */
+  private retirarEntregues(recebidas: ChatMessageView[]): void {
+    const conhecidas = new Set(this.mensagens.map((m) => m.id));
+    for (const m of recebidas.filter((x) => x.mine && !conhecidas.has(x.id))) {
+      const p = this.pendentes.find((x) => x.texto === m.message);
+      if (p) this.descartar(p);
+    }
   }
 
   private despachar(p: Pendente): void {
