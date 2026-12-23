@@ -1,0 +1,3 @@
+# Mantém a barra de linguagens do GitHub fiel ao código escrito à mão
+frontend/package-lock.json linguist-generated=true
+docs/** linguist-documentation=true
